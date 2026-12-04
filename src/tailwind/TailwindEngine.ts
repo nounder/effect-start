@@ -8,13 +8,39 @@
  */
 import * as DefaultTheme from "./internal/DefaultTheme.ts"
 
-export interface Options {
-  /** `"initial"` removes a variable, or a whole namespace with `"--color-*"`. */
+type StyleValue = string | number | Style
+
+export interface Style {
+  readonly [key: string]: StyleValue | ReadonlyArray<StyleValue> | undefined
+}
+
+// A JavaScript factory can return this object to make a plugin configurable.
+export interface Plugin {
+  // CSS property names use kebab-case. Objects nest rules, arrays repeat the same key in order.
+  readonly base?:
+    | Readonly<Record<string, Style | undefined>>
+    | ReadonlyArray<Readonly<Record<string, Style | undefined>>>
+  // Bare candidate names. Matching rules cascade in registration order within each variant.
+  readonly components?: Readonly<Record<string, Style>>
+  // Bare candidate names, sorted alongside built-in utilities.
+  readonly utilities?: Readonly<Record<string, Style>>
+  // `"initial"` removes a variable, or a whole namespace with `"--color-*"`.
   readonly variables?: Readonly<Record<string, string>>
-  /** Emitted only when an `--animate-*` variable referencing them is used. */
-  readonly keyframes?: Readonly<Record<string, string>>
-  /** Eg. `{ dark: "&:where(.dark, .dark *)" }`. An array lists alternatives. */
+  // Make scoped CSS variables available to built-in utilities such as bg-primary.
+  readonly referenceVariables?: ReadonlyArray<string>
+  // Eg. `{ dark: "&:where(.dark, .dark *)" }`. An array lists alternatives.
   readonly variants?: Readonly<Record<string, string | ReadonlyArray<string>>>
+}
+
+export function plugin<const T extends Plugin>(definition: T): T {
+  return definition
+}
+
+export interface Options extends Pick<Plugin, "variables" | "variants" | "referenceVariables"> {
+  // Plugins are registered in order. Engine variable and variant options take precedence.
+  readonly plugins?: ReadonlyArray<Plugin>
+  // Emitted only when an `--animate-*` variable referencing them is used.
+  readonly keyframes?: Readonly<Record<string, string>>
   readonly preflight?: boolean
 }
 
@@ -34,17 +60,27 @@ export function make(options: Options = {}): TailwindEngine {
   for (const block of DefaultTheme.keyframes.trimStart().split(/^(?=@keyframes )/m)) {
     theme.keyframes.set(block.slice(11, block.indexOf(" ", 11)), block)
   }
-  for (const [name, value] of Object.entries(options.variables ?? {})) {
-    if (!name.startsWith("--")) throw new Error(`Theme variable must start with "--": ${name}`)
-    theme.add(name, value, ThemeFlag.None)
+  const plugins = options.plugins ?? []
+  const settings = [...plugins, options]
+  for (const setting of settings) {
+    for (const name of setting.referenceVariables ?? []) {
+      if (!name.startsWith("--")) throw new Error(`Theme variable must start with "--": ${name}`)
+      theme.add(name, `var(${name})`, ThemeFlag.Inline | ThemeFlag.Reference)
+    }
+    for (const [name, value] of Object.entries(setting.variables ?? {})) {
+      if (!name.startsWith("--")) throw new Error(`Theme variable must start with "--": ${name}`)
+      theme.add(name, value, ThemeFlag.None)
+    }
   }
   for (const [name, body] of Object.entries(options.keyframes ?? {})) {
     theme.keyframes.set(name, `@keyframes ${name} {\n  ${body}\n}\n`)
   }
 
-  const design = new DesignSystem(theme)
-  for (const [name, selectors] of Object.entries(options.variants ?? {})) {
-    design.variants.selectors(name, typeof selectors === "string" ? [selectors] : selectors)
+  const design = new DesignSystem(theme, plugins)
+  for (const setting of settings) {
+    for (const [name, selectors] of Object.entries(setting.variants ?? {})) {
+      design.variants.selectors(name, typeof selectors === "string" ? [selectors] : selectors)
+    }
   }
   const preflight = options.preflight !== false
   return {
@@ -75,7 +111,7 @@ function memoize(
   }
 }
 
-/** Targets browsers without `@property` support (Safari < 16.4, Firefox < 128). */
+// Targets browsers without `@property` support (Safari < 16.4, Firefox < 128).
 const PROPERTIES_SUPPORTS =
   "((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b))))"
 
@@ -166,13 +202,13 @@ class Theme {
   }
 }
 
-/** Theme keys that share a namespace prefix but belong to another namespace. */
+// Theme keys that share a namespace prefix but belong to another namespace.
 const pairs = (text: string) =>
   text
     .split(";")
     .map((pair) => [pair.slice(0, pair.indexOf(" ")), pair.slice(pair.indexOf(" ") + 1)] as const)
 
-/** `namespace ignored-key ignored-key` */
+// `namespace ignored-key ignored-key`
 const IGNORED_THEME_KEYS = new Map(
   `
 --font --font-weight --font-size
@@ -200,9 +236,10 @@ interface Decl {
   property: string
   value: string | undefined
   important?: boolean
+  literal?: boolean
 }
 
-/** Style rule, or at-rule when `selector` starts with "@". */
+// Style rule, or at-rule when `selector` starts with "@".
 interface Rule {
   kind: "rule"
   selector: string
@@ -214,7 +251,7 @@ interface Property {
   name: string
   initial: string | undefined
   syntax: string
-  /** Print `initial-value` before `inherits`, as Tailwind does for `before:` and `after:`. */
+  // Print `initial-value` before `inherits`, as Tailwind does for `before:` and `after:`.
   initialFirst?: boolean
 }
 
@@ -232,6 +269,21 @@ const property = (name: string, initial?: string, syntax?: string): Property => 
   initial,
   syntax: syntax ?? "*",
 })
+
+function styleNodes(style: Style): Array<Node> {
+  const nodes: Array<Node> = []
+  for (const [key, entry] of Object.entries(style)) {
+    if (entry === undefined) continue
+    for (const value of Array.isArray(entry) ? entry : [entry]) {
+      nodes.push(
+        typeof value === "object"
+          ? rule(key, styleNodes(value))
+          : { kind: "decl", property: key, value: String(value), literal: true },
+      )
+    }
+  }
+  return nodes
+}
 
 function cloneNodes(nodes: ReadonlyArray<Node>): Array<Node> {
   return nodes.map((node) => {
@@ -281,6 +333,7 @@ type Variant =
 type UtilityResult = Array<Node> | undefined | null
 
 interface Utility {
+  componentOrder?: number
   kind: "static" | "functional"
   compile: (candidate: Candidate) => UtilityResult
 }
@@ -298,10 +351,39 @@ class DesignSystem {
   readonly #variantCache = new Map<string, Variant | null>()
   readonly #compiled = new Map<string, CompiledCandidate | null>()
 
-  constructor(theme: Theme) {
+  readonly #base: ReturnType<typeof printCached> | undefined
+
+  constructor(theme: Theme, plugins: ReadonlyArray<Plugin>) {
     this.theme = theme
     registerUtilities(this)
     this.variants = createVariants(theme)
+    const base: Array<Node> = []
+    let componentOrder = 0
+    for (const plugin of plugins) {
+      if (plugin.base) {
+        for (const styles of Array.isArray(plugin.base) ? plugin.base : [plugin.base]) {
+          base.push(...styleNodes(styles))
+        }
+      }
+      for (const layer of ["components", "utilities"] as const) {
+        for (const [name, style] of Object.entries(plugin[layer] ?? {})) {
+          if (!/^[a-z][\w-]*$/.test(name))
+            throw new Error(`Expected a bare class name in ${layer}: ${name}`)
+          this.addUtility(name, {
+            kind: "static",
+            componentOrder: layer === "components" ? componentOrder++ : undefined,
+            compile: () => styleNodes(style),
+          })
+        }
+      }
+    }
+    if (base.length) this.#base = printCached(rule("&", base), theme)
+  }
+
+  addUtility(root: string, utility: Utility) {
+    let list = this.utilities.get(root)
+    if (!list) this.utilities.set(root, (list = []))
+    list.push(utility)
   }
 
   hasUtility(root: string, kind: "static" | "functional"): boolean {
@@ -352,6 +434,9 @@ class DesignSystem {
     }
     entries.sort((a, b) => {
       if (a.variants !== b.variants) return a.variants < b.variants ? -1 : 1
+      if (a.rule.componentOrder !== b.rule.componentOrder) {
+        return (a.rule.componentOrder ?? Infinity) - (b.rule.componentOrder ?? Infinity)
+      }
       const ao = a.rule.sort.order
       const bo = b.rule.sort.order
       let i = 0
@@ -367,10 +452,14 @@ class DesignSystem {
 
   generate(candidates: Set<string>, preflight: boolean): string {
     const ctx: PrintContext = { theme: this.theme, properties: new Map(), variables: new Set() }
+    const base = this.#base
+    if (base) for (const name of base.variables) ctx.variables.add(name)
+    let components = ""
     let utilities = ""
     for (const entry of this.#sortedRules(candidates)) {
       const printed = (entry.rule.printed ??= printCached(entry.rule.node, this.theme))
-      utilities += printed.css
+      if (entry.rule.componentOrder !== undefined) components += printed.css
+      else utilities += printed.css
       for (const prop of printed.properties) {
         if (!ctx.properties.has(prop.name)) ctx.properties.set(prop.name, prop)
       }
@@ -393,9 +482,11 @@ class DesignSystem {
       }
     }
 
-    let css = `@layer theme, base, components, utilities;\n${this.#themeLayer(ctx.variables)}${
-      preflight ? DefaultTheme.preflight : ""
-    }@layer utilities {\n${utilities}}\n`
+    let css = `@layer theme, base, components, utilities;\n${this.#themeLayer(ctx.variables)}`
+    if (preflight) css += DefaultTheme.preflight
+    if (base?.css) css += `@layer base {\n${base.css}}\n`
+    if (components) css += `@layer components {\n${components}}\n`
+    css += `@layer utilities {\n${utilities}}\n`
 
     const universal: Array<string> = []
     for (const prop of ctx.properties.values()) {
@@ -517,7 +608,7 @@ function hasMathFn(value: string): boolean {
   return value.includes("(") && MATH_FUNCTIONS.some((fn) => value.includes(`${fn}(`))
 }
 
-/** `_` becomes a space, except in `url()` and variable names. */
+// `_` becomes a space, except in `url()` and variable names.
 function decodeArbitraryValue(input: string): string {
   if (!input.includes("(")) return convertUnderscores(input, false)
   let out = ""
@@ -860,36 +951,32 @@ interface PropertySort {
   count: number
 }
 
-function compileCandidate(
-  candidate: Candidate,
-  design: DesignSystem,
-): Array<{ node: Rule; sort: PropertySort }> {
-  let results: Array<Array<Node>> = []
+function compileCandidate(candidate: Candidate, design: DesignSystem): Array<CompiledRule> {
+  const results: Array<CompiledRule> = []
+  const compile = (nodes: Array<Node>, componentOrder?: number) => {
+    const sort = propertySort(nodes)
+    if (candidate.important) markImportant(nodes)
+    const node = rule(`.${escapeClassName(candidate.raw)}`, nodes)
+    for (const variant of candidate.variants) {
+      if (design.variants.apply(node, variant) === null) return
+    }
+    results.push({ node, sort, componentOrder })
+  }
   if (candidate.kind === "arbitrary") {
     const value = candidate.modifier
       ? applyModifier(candidate.value, candidate.modifier, design.theme)
       : candidate.value
-    if (value !== null) results = [[decl(candidate.property, value)]]
+    if (value !== null) compile([decl(candidate.property, value)])
   } else {
     for (const utility of design.utilities.get(candidate.root) ?? []) {
       if (utility.kind !== candidate.kind) continue
       const nodes = utility.compile(candidate)
       if (nodes === undefined) continue
       if (nodes === null) break
-      results.push(nodes)
+      compile(nodes, utility.componentOrder)
     }
   }
-  const out: Array<{ node: Rule; sort: PropertySort }> = []
-  for (const nodes of results) {
-    const sort = propertySort(nodes)
-    if (candidate.important) markImportant(nodes)
-    const node = rule(`.${escapeClassName(candidate.raw)}`, nodes)
-    for (const variant of candidate.variants) {
-      if (design.variants.apply(node, variant) === null) return []
-    }
-    out.push({ node, sort })
-  }
-  return out
+  return results
 }
 
 function markImportant(nodes: Array<Node>) {
@@ -950,7 +1037,7 @@ function compareNatural(a: string, b: string): number {
   return a.length - b.length
 }
 
-/** `CSS.escape` */
+// `CSS.escape`
 function escapeClassName(value: string): string {
   let out = ""
   const first = value.charCodeAt(0)
@@ -982,6 +1069,7 @@ function escapeClassName(value: string): string {
 }
 
 interface CompiledRule {
+  componentOrder?: number
   node: Rule
   sort: PropertySort
   printed?: { css: string; properties: Array<Property>; variables: Array<string> }
@@ -1031,10 +1119,11 @@ function printNode(node: Node, depth: number, ctx: PrintContext): string {
     case "decl": {
       if (node.value === undefined || node.property === "--tw-sort") return ""
       collectVariables(node.value, ctx.variables)
-      const important = node.important ? " !important" : ""
-      const fallback = node.value.includes("color-mix(")
-        ? colorMixFallback(node.value, ctx.theme)
-        : null
+      const important = node.important && !/!important\s*$/i.test(node.value) ? " !important" : ""
+      const fallback =
+        !node.literal && node.value.includes("color-mix(")
+          ? colorMixFallback(node.value, ctx.theme)
+          : null
       if (fallback === null) return `${indent}${node.property}: ${node.value}${important};\n`
       return `${indent}${node.property}: ${fallback}${important};\n${indent}@supports (color: color-mix(in lab, red, red)) {\n${
         INDENTS[depth + 1] ?? "  ".repeat(depth + 1)
@@ -1051,7 +1140,7 @@ function printNode(node: Node, depth: number, ctx: PrintContext): string {
   }
 }
 
-/** Keeps only the last of identical declarations. */
+// Keeps only the last of identical declarations.
 function printBody(children: ReadonlyArray<Node>, depth: number, ctx: PrintContext): string {
   let body = ""
   outer: for (let i = 0; i < children.length; i++) {
@@ -1409,21 +1498,16 @@ interface FunctionalOptions {
 
 function registerUtilities(design: DesignSystem) {
   const theme = design.theme
-  const add = (root: string, utility: Utility) => {
-    let list = design.utilities.get(root)
-    if (!list) design.utilities.set(root, (list = []))
-    list.push(utility)
-  }
   const staticUtility = (
     name: string,
     decls: Array<[string, string] | (() => Node | Array<Node>)>,
   ) =>
-    add(name, {
+    design.addUtility(name, {
       kind: "static",
       compile: () => decls.flatMap((d) => (typeof d === "function" ? d() : decl(d[0], d[1]))),
     })
   const functional = (name: string, fn: (c: FunctionalCandidate) => UtilityResult) =>
-    add(name, { kind: "functional", compile: (c) => fn(c as FunctionalCandidate) })
+    design.addUtility(name, { kind: "functional", compile: (c) => fn(c as FunctionalCandidate) })
 
   const functionalUtility = (name: string, options: FunctionalOptions) => {
     const create =
@@ -1706,7 +1790,7 @@ function registerUtilities(design: DesignSystem) {
     spacingUtility(name, keys, (v) => [decl(prop, v)], { supportsFractions: true })
   }
 
-  add("container", {
+  design.addUtility("container", {
     kind: "static",
     compile: () => {
       const breakpoints = [...theme.namespace("--breakpoint").values()].sort((a, b) =>
@@ -3082,7 +3166,7 @@ function registerUtilities(design: DesignSystem) {
   }
 
   const outlineProps = () => property("--tw-outline-style", "solid")
-  add("outline-hidden", {
+  design.addUtility("outline-hidden", {
     kind: "static",
     compile: () => [
       decl("--tw-outline-style", "none"),
@@ -3438,7 +3522,7 @@ class Variants {
     this.set(name, { kind: "static", apply, compounds, compoundsWith: 0 })
   }
 
-  /** `name selector | selector` */
+  // `name selector | selector`
   table(text: string) {
     for (const line of text.trim().split("\n")) {
       this.selectors(
@@ -3934,7 +4018,7 @@ noscript @media (scripting: none)
   return variants
 }
 
-/** `name property:value;property:value` */
+// `name property:value;property:value`
 const STATIC_UTILITIES = `
 sr-only position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border-width:0
 not-sr-only position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;clip-path:none;white-space:normal
@@ -4158,7 +4242,7 @@ justify-self-center-safe justify-self:safe center
 justify-self-stretch justify-self:stretch
 `
 
-/** Utilities sort by the first of these properties they declare. */
+// Utilities sort by the first of these properties they declare.
 const PROPERTY_ORDER = new Map(
   `
   container-type pointer-events visibility position inset inset-inline inset-block inset-inline-start inset-inline-end

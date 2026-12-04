@@ -138,6 +138,14 @@
       "bun": "./src/tailwind/index.ts",
       "default": "./dist/tailwind/index.js"
     },
+    "./tailwind/Daisy": {
+      "bun": "./src/tailwind/Daisy.ts",
+      "default": "./dist/tailwind/Daisy.js"
+    },
+    "./tailwind/TailwindEngine": {
+      "bun": "./src/tailwind/TailwindEngine.ts",
+      "default": "./dist/tailwind/TailwindEngine.js"
+    },
     "./tailwind/plugin": {
       "bun": "./src/tailwind/plugin.ts",
       "default": "./dist/tailwind/plugin.js"

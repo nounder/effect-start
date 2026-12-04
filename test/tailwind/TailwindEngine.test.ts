@@ -249,3 +249,147 @@ test.describe("make", () => {
     test.expect(generator.generate(["flex"])).not.toBe(first)
   })
 })
+
+test.describe("JavaScript plugins", () => {
+  test.it("emits only the current component, modifier and utility candidates across builds", () => {
+    const engine = TailwindEngine.make({
+      preflight: false,
+      plugins: [
+        {
+          components: {
+            chip: { display: "inline-flex" },
+            "chip-accent": { color: "red" },
+          },
+          utilities: { compact: { gap: "2px" }, spacious: { gap: "8px" } },
+        },
+      ],
+    })
+
+    const initial = engine.generate([])
+    const css = engine.generate(["chip", "hover:compact"])
+    test.expect(css).toContain(".chip {")
+    test.expect(css).toContain(".hover\\:compact {")
+    for (const selector of [".chip-accent {", ".compact {", ".spacious {"]) {
+      test.expect(css).not.toContain(selector)
+    }
+    const updated = engine.generate(["chip-accent"])
+    test.expect(updated).toContain(".chip-accent {")
+    test.expect(updated).not.toContain(".chip {")
+    test.expect(updated).not.toContain("compact")
+    test.expect(engine.generate([])).toBe(initial)
+  })
+
+  test.it("returns the plugin definition by reference and preserves literal types", () => {
+    const definition = TailwindEngine.plugin({ utilities: { compact: { gap: "2px" } } })
+    test.expectTypeOf(definition.utilities.compact.gap).toEqualTypeOf<"2px">()
+    test.expect(TailwindEngine.plugin(definition)).toBe(definition)
+  })
+
+  test.it("generates themed components on demand and keeps utilities in the higher layer", () => {
+    const plugin = TailwindEngine.plugin({
+      variables: { "--color-primary": "teal" },
+      base: { '[data-theme="night"]': { "--color-primary": "plum" } },
+      components: {
+        badge: { display: "inline-flex", "& > svg": { width: "1em" } },
+        "badge-primary": { "background-color": "var(--color-primary)" },
+      },
+    })
+    const engine = TailwindEngine.make({ plugins: [plugin], preflight: false })
+    const global = engine.generate([])
+    test.expect(global).toContain('@layer base {\n  [data-theme="night"]')
+    test.expect(global).not.toContain("@layer components {")
+    test.expect(global).not.toContain("--color-primary: teal")
+
+    const css = engine.generate(["p-4", "badge-primary", "badge", "bg-primary"])
+    test.expect(css).toContain("--color-primary: teal;")
+    test.expect(css).toContain("@layer components {\n  .badge {")
+    test.expect(css).toContain("& > svg {\n      width: 1em;")
+    test.expect(css).toContain(".badge-primary {\n    background-color: var(--color-primary);")
+    test.expect(css.indexOf(".badge-primary")).toBeLessThan(css.indexOf("@layer utilities {"))
+    test.expect(css).toContain(".bg-primary {\n    background-color: var(--color-primary);")
+    test.expect(engine.generate([])).toBe(global)
+  })
+
+  test.it("resolves built-in utilities against a plugin's scoped reference variables", () => {
+    const plugin = TailwindEngine.plugin({
+      referenceVariables: ["--color-surface"],
+      base: [
+        { ".screen": { "--color-surface": "white" } },
+        { ".print": { "--color-surface": "gray" } },
+      ],
+    })
+    const engine = TailwindEngine.make({ preflight: false, plugins: [plugin] })
+    test.expect(normalize(engine.generate(["bg-surface"]))).toBe(
+      normalize(`
+      @layer theme, base, components, utilities;
+      @layer base {
+        .screen { --color-surface: white; }
+        .print { --color-surface: gray; }
+      }
+      @layer utilities {
+        .bg-surface { background-color: var(--color-surface); }
+      }
+    `),
+    )
+  })
+
+  test.it("composes plugins in order and applies engine theme and variant overrides last", () => {
+    const css = TailwindEngine.make({
+      preflight: false,
+      plugins: [
+        {
+          variables: { "--color-paper": "white", "--breakpoint-page": "40rem" },
+          variants: { activeui: "&:active" },
+          components: { panel: { color: "red" } },
+        },
+        {
+          base: { body: { color: "var(--color-paper)" } },
+          components: { panel: { display: "flex" } },
+          utilities: { insetbox: { display: ["block", "grid"] } },
+          variants: { activeui: "&:focus" },
+        },
+      ],
+      variables: { "--color-paper": "linen" },
+      variants: { activeui: "&:hover" },
+    }).generate(["panel", "activeui:insetbox", "page:panel"])
+    test.expect(css).toContain("--color-paper: linen;")
+    test.expect(css).toContain(".panel {\n    color: red;\n  }\n  .panel {\n    display: flex;")
+    test.expect(css).toContain("@media (width >= 40rem)")
+    test
+      .expect(css)
+      .toContain(
+        ".activeui\\:insetbox {\n    &:hover {\n      display: block;\n      display: grid;",
+      )
+  })
+
+  test.it("keeps important and nested variants local to each candidate", () => {
+    const engine = TailwindEngine.make({
+      preflight: false,
+      plugins: [
+        {
+          components: {
+            chip: {
+              "@media (hover: hover)": { "&:hover": { opacity: 0 } },
+            },
+          },
+        },
+      ],
+    })
+    const css = engine.generate(["focus:chip!", "chip"])
+    test
+      .expect(css)
+      .toContain(".chip {\n    @media (hover: hover) {\n      &:hover {\n        opacity: 0;")
+    test
+      .expect(css)
+      .toContain(
+        ".focus\\:chip\\! {\n    &:focus {\n      @media (hover: hover) {\n        &:hover {\n          opacity: 0 !important;",
+      )
+    test.expect(TailwindEngine.make({ preflight: false }).generate(["chip"])).not.toContain(".chip")
+  })
+
+  test.it("rejects selectors used as component names", () => {
+    test
+      .expect(() => TailwindEngine.make({ plugins: [{ components: { ".btn": {} } }] }))
+      .toThrow("bare class name")
+  })
+})
