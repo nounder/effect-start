@@ -49,8 +49,27 @@ src/routes
 
 ### Tailwind CSS Support
 
-Effect Start comes with Tailwind plugin that is lightweight and
-works with minimal configuration.
+`Tailwind.layer` generates a stylesheet with a built-in Tailwind engine. It scans `sources` for
+class names and serves the result, without a CSS file or additional packages:
+
+```ts
+import { Tailwind } from "effect-start/tailwind"
+
+export default Start.pack(FileRouter.layer(), Tailwind.layer({ sources: ["src"] }))
+```
+
+Then link the stylesheet in your layout:
+
+```tsx
+const tailwind = yield* Tailwind.Tailwind
+
+<link rel="stylesheet" href={tailwind.path} />
+```
+
+#### Official Tailwind package
+
+Alternatively, `TailwindBundlePlugin` is a Bun plugin that compiles your CSS with the official
+package.
 
 First, install official Tailwind package:
 

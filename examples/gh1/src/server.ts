@@ -1,7 +1,7 @@
 import { Development, FileRouter, Start } from "effect-start"
 import { BunBundle } from "effect-start/bun"
 import { Studio } from "effect-start/studio"
-import { TailwindPlugin } from "effect-start/tailwind"
+import { Tailwind } from "effect-start/tailwind"
 import { FetchHttpClient } from "effect/http"
 
 export default Start.pack(
@@ -11,8 +11,8 @@ export default Start.pack(
   FileRouter.layer(),
   BunBundle.layer({
     entrypoints: [import.meta.resolve("./app.css"), "effect-start/datastar"],
-    plugins: [TailwindPlugin.make()],
   }),
+  Tailwind.layer({ sources: [import.meta.dirname] }),
   Start.layerDev(),
 )
 

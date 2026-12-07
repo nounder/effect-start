@@ -1,6 +1,6 @@
-import * as TailwindPlugin from "./TailwindPlugin.ts"
+import * as TailwindBundlePlugin from "./TailwindBundlePlugin.ts"
 
-export * as TailwindEngine from "./TailwindEngine.ts"
-export * as TailwindPlugin from "./TailwindPlugin.ts"
+export * as Tailwind from "./Tailwind.ts"
+export * as TailwindBundlePlugin from "./TailwindBundlePlugin.ts"
 
-export default TailwindPlugin.make()
+export default TailwindBundlePlugin.make()

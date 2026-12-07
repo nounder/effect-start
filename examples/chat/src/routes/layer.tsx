@@ -1,8 +1,10 @@
 import { Bundle, Route } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 export default Route.use(
   Route.html(function* (_, next) {
     const bundle = yield* Bundle.Bundle
+    const tailwind = yield* Tailwind.Tailwind
     return (
       <html class="h-full">
         <head>
@@ -13,7 +15,7 @@ export default Route.use(
           />
           <link
             rel="stylesheet"
-            href={bundle.resolve("./app.css")}
+            href={tailwind.path}
           />
           <script
             type="module"

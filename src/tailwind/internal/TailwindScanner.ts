@@ -1,185 +1,106 @@
+import * as NFs from "node:fs"
+import * as NFsPromises from "node:fs/promises"
 import * as NPath from "node:path"
-import type { BunPlugin } from "bun"
-import * as BunProjectRoot from "../bun/internal/BunProjectRoot.ts"
-import * as IgnoreFile from "../internal/IgnoreFile.ts"
-import { compile } from "./compile.ts"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as IgnoreFile from "../../internal/IgnoreFile.ts"
 
-export const make = (opts?: {
-  /** Pattern to match component and HTML files for class name extraction. */
-  filesPattern?: RegExp
+export class TailwindError extends Data.TaggedError("TailwindError")<{
+  reason: "SourceNotFound" | "FileSystem"
+  path: string
+  message: string
+  cause?: unknown
+}> {}
 
-  /** Pattern to match CSS files that import Tailwind. */
-  cssPattern?: RegExp
+export const filesPattern = /\.(jsx?|tsx?|html|svelte|vue|astro)$/
 
-  target?: "browser" | "bun" | "node"
-}): BunPlugin => {
-  const {
-    filesPattern = /\.(jsx?|tsx?|html|svelte|vue|astro)$/,
-    cssPattern = /\.css$/,
-    target = "browser",
-  } = opts ?? {}
-
-  return {
-    name: "Tailwind.css plugin",
-    target,
-    async setup(builder) {
-      const classNameCandidates = new Map<string, Set<string>>()
-      const importAncestors = new Map<string, Set<string>>()
-      const importDescendants = new Map<string, Set<string>>()
-
-      // Intercepting bare specifiers breaks HTML bundles served by Bun 1.3.
-      // @see https://github.com/oven-sh/bun/issues/20877
-      builder.onResolve(
-        {
-          filter: /^[./]/,
-        },
-        (args) => {
-          let fullPath: string
-          try {
-            fullPath = Bun.resolveSync(args.path, args.resolveDir)
-          } catch {
-            return undefined
-          }
-          const importer = args.importer
-
-          if (fullPath.includes("/node_modules/")) {
-            return undefined
-          }
-
-          {
-            if (!importAncestors.has(fullPath)) {
-              importAncestors.set(fullPath, new Set())
-            }
-
-            if (!importDescendants.has(fullPath)) {
-              importDescendants.set(fullPath, new Set())
-            }
-
-            if (!importAncestors.has(importer)) {
-              importAncestors.set(args.importer, new Set())
-            }
-
-            if (!importDescendants.has(importer)) {
-              importDescendants.set(importer, new Set())
-            }
-          }
-
-          importAncestors.get(fullPath)!.add(importer)
-          importDescendants.get(importer)!.add(fullPath)
-
-          return undefined
-        },
-      )
-
-      builder.onLoad(
-        {
-          filter: filesPattern,
-        },
-        async (args) => {
-          const contents = await Bun.file(args.path).text()
-          const classNames = extractClassNames(contents)
-
-          if (classNames.size > 0) {
-            classNameCandidates.set(args.path, classNames)
-          }
-
-          return undefined
-        },
-      )
-
-      builder.onLoad(
-        {
-          filter: cssPattern,
-        },
-        async (args) => {
-          const source = await Bun.file(args.path).text()
-
-          if (!hasCssImport(source, "tailwindcss")) {
-            return undefined
-          }
-
-          const compiler = await compile(source, {
-            base: NPath.dirname(args.path),
-            onDependency: () => {},
-          })
-
-          // wait for other files to be loaded so we can collect class name candidates
-          await args.defer()
-
-          const candidates = new Set<string>()
-          const pendingReads: Array<string> = []
-
-          // Walk the import graph: collect candidates from every module
-          // transitively imported by this CSS entrypoint's importers.
-          const pendingModules = [...(importAncestors.get(args.path) ?? [])]
-          const visitedModules = new Set<string>()
-
-          while (pendingModules.length > 0) {
-            const currentPath = pendingModules.shift()!
-
-            if (visitedModules.has(currentPath)) continue
-
-            const moduleImports = importDescendants.get(currentPath)
-
-            moduleImports?.forEach((moduleImport) => {
-              classNameCandidates.get(moduleImport)?.forEach((c) => candidates.add(c))
-              pendingModules.push(moduleImport)
-            })
-
-            visitedModules.add(currentPath)
-          }
-
-          // - `@import "tailwindcss" source("...")` → `compiler.root`
-          // - `@source "..."` directives → `compiler.sources`
-          // When `source(...)` is omitted, default to the project root. Only
-          // `source(none)` opts out and relies solely on the module graph.
-          const projectRoot =
-            compiler.root === undefined ? await BunProjectRoot.find(args.path) : undefined
-          const sourceRoots = [
-            ...(projectRoot ? [projectRoot] : []),
-            ...(compiler.root && compiler.root !== "none" ? [compiler.root.base] : []),
-            ...compiler.sources.filter((s) => !s.negated).map((s) => s.base),
-          ]
-          for (const root of sourceRoots) {
-            await IgnoreFile.walk(root, (item) => {
-              if (item.entry.isDirectory()) {
-                return item.entry.name === "node_modules" ? "pass" : undefined
-              }
-              if (!filesPattern.test(item.path)) return undefined
-              const cached = classNameCandidates.get(item.path)
-              if (cached) {
-                cached.forEach((c) => candidates.add(c))
-                return undefined
-              }
-              pendingReads.push(item.path)
-              return undefined
-            })
-          }
-          for (const path of pendingReads) {
-            const text = await Bun.file(path).text()
-            extractClassNames(text).forEach((c) => candidates.add(c))
-          }
-
-          const contents = compiler.build([...candidates])
-
-          return {
-            contents,
-            loader: "css",
-          }
-        },
-      )
-    },
-  }
+interface CachedFile {
+  mtimeMs: number
+  size: number
+  candidates: Set<string>
 }
 
-const CSS_IMPORT_REGEX = /@import\s+(?:url\()?["']?([^"')]+)["']?\)?\s*[^;]*;/
+// Kept on globalThis so unchanged files are not read again after `bun --hot` re-evaluates modules.
+const cacheKey = Symbol.for("effect-start/TailwindScanner")
+const globals = globalThis as typeof globalThis & {
+  [cacheKey]?: Map<string, CachedFile>
+}
+const cache = (globals[cacheKey] ??= new Map())
 
-function hasCssImport(css: string, specifier?: string): boolean {
-  const [, importPath] = css.match(CSS_IMPORT_REGEX) ?? []
+const fileSystemError = (path: string) => (cause: unknown) =>
+  new TailwindError({
+    reason: "FileSystem",
+    path,
+    message: `Could not read Tailwind source: ${path}`,
+    cause,
+  })
 
-  if (!importPath) return false
+const stat = (path: string) =>
+  Effect.try({
+    try: () => NFs.statSync(path, { throwIfNoEntry: false }),
+    catch: fileSystemError(path),
+  })
 
-  return specifier === undefined || importPath.includes(specifier)
+/**
+ * Directories are walked honoring `.gitignore` and skipping `node_modules`, keeping files that
+ * match `pattern`. Files listed directly are always scanned. A file is read again only when its
+ * size or modification time changes.
+ */
+export function scan(
+  sources: ReadonlyArray<string>,
+  pattern: RegExp = filesPattern,
+): Effect.Effect<Set<string>, TailwindError> {
+  return Effect.gen(function* () {
+    const paths: Array<string> = []
+    for (const source of sources) {
+      const path = NPath.resolve(source)
+      const sourceStat = yield* stat(path)
+      if (!sourceStat) {
+        return yield* new TailwindError({
+          reason: "SourceNotFound",
+          path,
+          message: `Tailwind source does not exist: ${path}`,
+        })
+      }
+      if (!sourceStat.isDirectory()) {
+        paths.push(path)
+        continue
+      }
+      yield* Effect.tryPromise({
+        try: () =>
+          IgnoreFile.walk(path, (item) => {
+            if (item.entry.isDirectory()) {
+              return item.entry.name === "node_modules" ? "pass" : undefined
+            }
+            if (pattern.test(item.path)) paths.push(item.path)
+            return undefined
+          }),
+        catch: fileSystemError(path),
+      })
+    }
+
+    const candidates = new Set<string>()
+    for (const path of paths) {
+      const fileStat = yield* stat(path)
+      if (!fileStat?.isFile()) continue
+      let file = cache.get(path)
+      if (!file || file.mtimeMs !== fileStat.mtimeMs || file.size !== fileStat.size) {
+        file = {
+          mtimeMs: fileStat.mtimeMs,
+          size: fileStat.size,
+          candidates: extractClassNames(
+            yield* Effect.tryPromise({
+              try: () => NFsPromises.readFile(path, "utf8"),
+              catch: fileSystemError(path),
+            }),
+          ),
+        }
+        cache.set(path, file)
+      }
+      for (const candidate of file.candidates) candidates.add(candidate)
+    }
+    return candidates
+  })
 }
 
 /**

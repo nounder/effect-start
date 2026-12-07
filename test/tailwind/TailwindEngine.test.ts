@@ -1,12 +1,12 @@
 import * as test from "bun:test"
 import * as NPath from "node:path"
-import { TailwindEngine } from "effect-start/tailwind"
-import * as TailwindCss from "tailwindcss"
+import * as TailwindEngine from "effect-start/tailwind/internal/TailwindEngine"
+import * as tailwindcss from "tailwindcss"
 
 const tailwindDir = NPath.dirname(Bun.resolveSync("tailwindcss/package.json", import.meta.dir))
 
 const tailwind = async (css: string, candidates: Array<string>) => {
-  const compiler = await TailwindCss.compile(css, {
+  const compiler = await tailwindcss.compile(css, {
     base: import.meta.dir,
     loadStylesheet: async (id: string, base: string) => {
       const file = id === "tailwindcss" ? "index.css" : `${id.replace("tailwindcss/", "")}.css`
@@ -142,7 +142,7 @@ test.describe("make", () => {
         "--color-brand": "oklch(60% 0.2 30)",
         "--animate-wiggle": "wiggle 1s ease-in-out infinite",
       },
-      keyframes: { wiggle: "50% { rotate: 3deg; }" },
+      keyframes: { wiggle: { "50%": { rotate: "3deg" } } },
       variants: { dark: "&:where(.dark, .dark *)" },
     }).generate(used)
 
@@ -160,8 +160,8 @@ test.describe("make", () => {
         "--color-unused": "blue",
       },
       keyframes: {
-        wiggle: "to { color: var(\n  --color-brand); }",
-        unused: "to { color: var(--color-unused); }",
+        wiggle: { to: { color: "var(\n  --color-brand)" } },
+        unused: { to: { color: "var(--color-unused)" } },
       },
     })
     const active = generator.generate(["animate-wiggle"])

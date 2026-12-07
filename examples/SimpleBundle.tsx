@@ -1,15 +1,14 @@
 /** @jsxImportSource effect-start */
 import { Context, Layer, Schema } from "effect"
-import { Bundle, Route, Start } from "effect-start"
-import { BunBundle } from "effect-start/bun"
-import { TailwindPlugin } from "effect-start/tailwind"
+import { Route, Start } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 class SomeService extends Context.Service<SomeService, {}>()("SomeService") {}
 
 const routes = Route.map({
   "*": Route.use(
     Route.html(function* (props, next) {
-      const bundle = yield* Bundle.Bundle
+      const tailwind = yield* Tailwind.Tailwind
       yield* SomeService
 
       return (
@@ -18,7 +17,7 @@ const routes = Route.map({
             <title>Hello</title>
             <link
               rel="stylesheet"
-              href={bundle.resolve("client.css")}
+              href={tailwind.path}
             />
           </head>
           <body class="bg-black text-white">
@@ -52,11 +51,8 @@ const routes = Route.map({
 
 export default Start.pack(
   Layer.succeed(SomeService, {}),
-  BunBundle.layer({
-    entrypoints: [import.meta.resolve("./client.css")],
-    plugins: [TailwindPlugin.make()],
-  }),
   Route.layer(routes),
+  Tailwind.layer({ sources: [import.meta.url] }),
 )
 
 Start.runMain(import.meta)

@@ -14,7 +14,7 @@ export const chatPubSub = Effect.runSync(PubSub.unbounded<ChatMessage>())
 export function Message(props: { msg: ChatMessage; isNew?: boolean }) {
   const time = new Date(props.msg.timestamp).toLocaleTimeString()
   const isUser = props.msg.user !== "Assistant"
-  const animClass = props.isNew ? "msg-enter" : ""
+  const animClass = props.isNew ? "animate-slide-in" : ""
   const timeClasses = isUser
     ? "block text-xs text-white/70 mt-1"
     : "block text-xs text-black/50 mt-1"

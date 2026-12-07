@@ -1,5 +1,3 @@
-@import "tailwindcss";
-
 .markdown-body {
   color: #e6edf3;
   line-height: 1.6;
@@ -80,11 +78,4 @@
 .markdown-body th {
   background: #161b22;
   font-weight: 600;
-}
-
-.line-clamp-2 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }

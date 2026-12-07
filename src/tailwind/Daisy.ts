@@ -1,5 +1,5 @@
 // Embedded daisyUI 5.8.3 styles, distributed under the project's MIT license.
-import type * as TailwindEngine from "./TailwindEngine.ts"
+import type * as TailwindEngine from "./internal/TailwindEngine.ts"
 
 const light = {
   "--color-base-100": "oklch(100% 0 0)",

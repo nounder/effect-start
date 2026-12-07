@@ -1,7 +1,7 @@
 import * as NPath from "node:path"
 
-export async function find(from: string): Promise<string | undefined> {
-  let directory = NPath.dirname(NPath.resolve(from))
+export async function find(directory: string): Promise<string | undefined> {
+  directory = NPath.resolve(directory)
   const root = NPath.parse(directory).root
 
   while (directory !== root) {

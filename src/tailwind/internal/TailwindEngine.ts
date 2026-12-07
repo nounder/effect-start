@@ -1,12 +1,5 @@
-/**
- * Port of Tailwind CSS v4.1 utilities and variants. Output is nested CSS; lowering is left to the
- * bundler.
- *
- * Copyright (c) Tailwind Labs, Inc. MIT License.
- *
- * @see https://github.com/tailwindlabs/tailwindcss/tree/main/packages/tailwindcss/src
- */
-import * as DefaultTheme from "./internal/DefaultTheme.ts"
+/** Port of Tailwind CSS v4.1 generator. */
+import * as DefaultTheme from "./DefaultTheme.ts"
 
 type StyleValue = string | number | Style
 
@@ -39,8 +32,11 @@ export function plugin<const T extends Plugin>(definition: T): T {
 export interface Options extends Pick<Plugin, "variables" | "variants" | "referenceVariables"> {
   // Plugins are registered in order. Engine variable and variant options take precedence.
   readonly plugins?: ReadonlyArray<Plugin>
+  // Eg. `{ slideIn: { from: { opacity: 0 }, to: { opacity: 1 } } }`. Property names use kebab-case.
   // Emitted only when an `--animate-*` variable referencing them is used.
-  readonly keyframes?: Readonly<Record<string, string>>
+  readonly keyframes?: Readonly<
+    Record<string, Readonly<Record<string, Readonly<Record<string, string | number>>>>>
+  >
   readonly preflight?: boolean
 }
 
@@ -72,8 +68,16 @@ export function make(options: Options = {}): TailwindEngine {
       theme.add(name, value, ThemeFlag.None)
     }
   }
-  for (const [name, body] of Object.entries(options.keyframes ?? {})) {
-    theme.keyframes.set(name, `@keyframes ${name} {\n  ${body}\n}\n`)
+  for (const [name, steps] of Object.entries(options.keyframes ?? {})) {
+    let body = ""
+    for (const [step, declarations] of Object.entries(steps)) {
+      body += `  ${step} {\n`
+      for (const [property, value] of Object.entries(declarations)) {
+        body += `    ${property}: ${value};\n`
+      }
+      body += "  }\n"
+    }
+    theme.keyframes.set(name, `@keyframes ${name} {\n${body}}\n`)
   }
 
   const design = new DesignSystem(theme, plugins)

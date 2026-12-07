@@ -1,8 +1,8 @@
 import { heapStats } from "bun:jsc"
 import * as NPath from "node:path"
-import { TailwindEngine } from "effect-start/tailwind"
-import * as TailwindPlugin from "effect-start/tailwind/TailwindPlugin"
-import * as TailwindCss from "tailwindcss"
+import * as TailwindEngine from "effect-start/tailwind/internal/TailwindEngine"
+import * as TailwindScanner from "effect-start/tailwind/internal/TailwindScanner"
+import * as tailwindcss from "tailwindcss"
 
 const root = NPath.resolve(import.meta.dir, "../..")
 const tailwindDir = NPath.dirname(Bun.resolveSync("tailwindcss/package.json", root))
@@ -14,7 +14,7 @@ for (const file of ["index.css", "theme.css", "preflight.css", "utilities.css"])
 const css = `@import "tailwindcss";`
 
 const tailwindCompile = () =>
-  TailwindCss.compile(css, {
+  tailwindcss.compile(css, {
     base: root,
     loadStylesheet: async (id: string, base: string) => {
       const file = id === "tailwindcss" ? "index.css" : `${id.replace("tailwindcss/", "")}.css`
@@ -27,18 +27,18 @@ for await (const file of new Bun.Glob("examples/chat/src/**/*.{ts,tsx}").scan({
   cwd: root,
   absolute: true,
 })) {
-  for (const c of TailwindPlugin.extractClassNames(await Bun.file(file).text()))
+  for (const c of TailwindScanner.extractClassNames(await Bun.file(file).text()))
     chatCandidates.add(c)
 }
 
-const designSystem = await TailwindCss.__unstable__loadDesignSystem(css, {
+const designSystem = await tailwindcss.__unstable__loadDesignSystem(css, {
   base: root,
   loadStylesheet: async (id: string, base: string) => ({
     path: id,
     base,
     content: stylesheets.get(id === "tailwindcss" ? "index.css" : id.replace("tailwindcss/", ""))!,
   }),
-} as Parameters<typeof TailwindCss.__unstable__loadDesignSystem>[1])
+} as Parameters<typeof tailwindcss.__unstable__loadDesignSystem>[1])
 const classList = designSystem.getClassList().map(([name]) => name)
 const variants = [
   "hover",
@@ -145,7 +145,7 @@ const row = (name: string, a: number, b: number) => {
 row(
   "module import (cold process)",
   await importTime("tailwindcss"),
-  await importTime(NPath.join(root, "src/tailwind/TailwindEngine.ts")),
+  await importTime(NPath.join(root, "src/tailwind/internal/TailwindEngine.ts")),
 )
 row(
   "setup (compile / make)",

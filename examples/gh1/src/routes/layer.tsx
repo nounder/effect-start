@@ -1,8 +1,10 @@
 import { Bundle, Route } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 export default Route.use(
   Route.html(function* (ctx, next) {
     const bundle = yield* Bundle.Bundle
+    const tailwind = yield* Tailwind.Tailwind
 
     return (
       <html>
@@ -13,6 +15,10 @@ export default Route.use(
         />
         {/* TODO: how to base relatiev imports: cwd or relatiev to layer
         how to get base form layer file */}
+        <link
+          rel="stylesheet"
+          href={tailwind.path}
+        />
         <link
           rel="stylesheet"
           href={bundle.resolve("app.css")}

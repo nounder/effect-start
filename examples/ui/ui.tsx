@@ -3980,7 +3980,7 @@ export function Carousel(
     >
       <div
         data-slot="Carousel_contentTrack"
-        class={`flex h-full snap-mandatory [scrollbar-width:none] scroll-smooth ${
+        class={`flex h-full snap-mandatory scroll-smooth [scrollbar-width:none] ${
           orientation === "vertical"
             ? "snap-y flex-col overflow-x-hidden overflow-y-auto"
             : "snap-x overflow-x-auto overflow-y-hidden"

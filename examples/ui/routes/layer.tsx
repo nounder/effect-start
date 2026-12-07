@@ -1,8 +1,10 @@
 import { Bundle, Html, Route } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 export default Route.use(
   Route.html(function* (_, next) {
     const bundle = yield* Bundle.Bundle
+    const tailwind = yield* Tailwind.Tailwind
     return [
       Html.unsafe("<!doctype html>"),
       <html lang="en">
@@ -24,6 +26,10 @@ export default Route.use(
           <link
             rel="icon"
             href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Cpath d='M10 22 22 10M15 24 24 15' stroke='white' stroke-width='2.5'/%3E%3C/svg%3E"
+          />
+          <link
+            rel="stylesheet"
+            href={tailwind.path}
           />
           <link
             rel="stylesheet"
