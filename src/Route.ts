@@ -75,9 +75,11 @@ import type { JSX } from "./jsx.ts"
 
 export const RouteItems: unique symbol = Symbol()
 export const RouteDescriptor: unique symbol = Symbol()
+export const RouteDescribes: unique symbol = Symbol()
 
 // only for structural type matching
-declare const RouteBindings: unique symbol
+declare const RouteNeeds: unique symbol
+declare const RouteShape: unique symbol
 
 interface Variance<A, E, R> {
   readonly _A: Types.Covariant<A>
@@ -87,37 +89,48 @@ interface Variance<A, E, R> {
 
 export const TypeId = "~effect-start/RouteSet" as const
 
-export type RouteSet<D = {}, B = {}, M extends Route.Tuple = []> = RouteSet.Data<D, B, M> & {
+/**
+ * A list of routes. `Needs` is the handler context the set expects from the list it is placed in.
+ * `Gives` and `Describes` are what it adds to the context of the sets that follow it.
+ */
+export type RouteSet<
+  Needs = unknown,
+  Gives = {},
+  Describes = {},
+  Items extends Route.Tuple = [],
+> = RouteSet.Slot<Needs, readonly [Gives, Describes, Items]> & {
+  [RouteItems]: Items
+  [RouteDescribes]: Describes
   [TypeId]: typeof TypeId
-} & Iterable<M[number]>
+} & Iterable<Items[number]>
 
 export namespace RouteSet {
-  export type Data<D = {}, B = {}, M extends Route.Tuple = []> = {
-    [RouteItems]: M
-    [RouteDescriptor]: D
-    [RouteBindings]: B
+  export type Shape = readonly [gives: unknown, describes: unknown, items: Route.Tuple]
+
+  // what Route.make and the like read from a set placed in them
+  export type Slot<Needs, S extends Shape> = {
+    readonly [RouteNeeds]?: (context: Needs) => void
+    readonly [RouteShape]: S
   }
 
   export type Proto = Iterable<Route<unknown, unknown, unknown, unknown, unknown>> & {
     [TypeId]: typeof TypeId
   }
 
-  export type Any = RouteSet<{}, {}, Route.Tuple>
+  export type Any = RouteSet<never, unknown, unknown, Route.Tuple>
 
-  export type Items<T extends Data<unknown, unknown, Route.Tuple>> =
-    T extends Data<unknown, unknown, infer M> ? M : never
-
-  export type Descriptor<T extends Data<unknown, unknown, Route.Tuple>> =
-    T extends Data<infer D, unknown, Route.Tuple> ? D : never
+  export type Items<T> = T extends { [RouteItems]: infer I extends Route.Tuple } ? I : never
 }
 
+// A route is a set of itself, so it can be placed wherever a set is expected.
 export interface Route<
   D = {},
   B = {},
   out A = unknown,
   out E = never,
   out R = never,
-> extends RouteSet<D, B, [Route<D, B, A, E, R>]> {
+> extends RouteSet<unknown, B, {}, [Route<D, B, A, E, R>]> {
+  readonly [RouteDescriptor]: D
   readonly [RouteMount.RouteTypeId]: Variance<A, E, R>
   readonly handler: Route.Handler<unknown, unknown, unknown, unknown>
 }
@@ -149,11 +162,7 @@ export namespace Route {
    * routes, with later values taking precedence via ShallowMerge to avoid `never` from conflicting
    * literal types (e.g. `{ method: "*" } & { method: "GET" }`).
    */
-  export type Context<T extends RouteSet.Any> = Omit<
-    RouteSet.Descriptor<T>,
-    keyof ExtractContext<RouteSet.Items<T>>
-  > &
-    ExtractContext<RouteSet.Items<T>>
+  export type Context<T extends RouteSet.Any> = ExtractContext<RouteSet.Items<T>>
 
   type ExtractContext<M extends Tuple> = M extends [infer Head, ...infer Tail extends Tuple]
     ? Head extends Route<infer D, infer B, unknown, unknown, unknown>
@@ -185,11 +194,11 @@ export const bytes = RouteBody.build<Uint8Array, "bytes">({
  */
 export const handle = RouteBody.handle
 
-export function redirect<D, B, I extends Route.Tuple>(
+export function redirect(
   url: string | URL,
   options?: { status?: 301 | 302 | 303 | 307 | 308 },
-): (self: RouteSet<D, B, I>) => RouteSet<D, B, [...I, Route<{}, {}, "", never, never>]> {
-  const route = RouteMount.fromHandler<{}, {}, "">(
+): Route<{ format: "*" }, {}, ""> {
+  return RouteMount.fromHandler<{ format: "*" }, {}, "">(
     () =>
       Effect.succeed(
         Entity.make("", {
@@ -201,15 +210,23 @@ export function redirect<D, B, I extends Route.Tuple>(
       ),
     { format: "*" },
   )
-
-  return (self) =>
-    set<D, B, [...I, Route<{}, {}, "", never, never>]>([...items(self), route], descriptor(self))
 }
 
 export { filter } from "./internal/RouteHook.ts"
 export { link } from "./internal/RouteLink.ts"
 export { make as map } from "./internal/RouteMap.ts"
-export { del, get, head, make, options, patch, post, put, use } from "./internal/RouteMount.ts"
+export {
+  del,
+  describe,
+  get,
+  head,
+  make,
+  options,
+  patch,
+  post,
+  put,
+  use,
+} from "./internal/RouteMount.ts"
 export {
   schemaBodyForm,
   schemaBodyJson,
@@ -252,27 +269,14 @@ export function layerMerge<const Input extends RouteMap.RouteMapInput>(
 }
 
 /** Continues the route chain in development and returns 404 otherwise. */
-export function devOnly<D, B, I extends Route.Tuple>(self: RouteSet<D, B, I>) {
-  const route: Route<{ dev: true }, { dev: true }, unknown, never, never> = RouteMount.fromHandler<
-    { dev: true },
-    { dev: true },
-    unknown,
-    never,
-    never
-  >(
+export function devOnly() {
+  return RouteMount.fromHandler<{ dev: true }, { dev: true }, unknown>(
     (_context, next) =>
       Effect.flatMap(Development.option, (developmentOption) =>
         Option.isSome(developmentOption) ? next : Effect.succeed(Entity.make("", { status: 404 })),
       ),
     { dev: true },
   )
-
-  const nextItems: [...I, Route<{ dev: true }, { dev: true }, unknown, never, never>] = [
-    ...items(self),
-    route,
-  ]
-
-  return set<D, B, typeof nextItems>(nextItems, descriptor(self))
 }
 
 export function lazy<T extends RouteSet.Any>(
@@ -307,39 +311,31 @@ export function isRoute(input: unknown): input is Route {
   return isRouteSet(input) && Predicate.hasProperty(input, "handler")
 }
 
-export function set<D = {}, B = {}, I extends Route.Tuple = []>(
+export function set<I extends Route.Tuple = [], D = {}, G = {}>(
   items: I = [] as unknown as I,
-  descriptor: D = {} as D,
-): RouteSet<D, B, I> {
+  describes: D = {} as D,
+): RouteSet<unknown, G, D, I> {
   return Object.assign(Object.create(Proto), {
     [RouteItems]: items,
-    [RouteDescriptor]: descriptor,
-  }) as RouteSet<D, B, I>
+    [RouteDescribes]: describes,
+  }) as RouteSet<unknown, G, D, I>
 }
 
 export const empty = set()
 
-export function describe<const D extends {}>(descriptor: D) {
-  return set<D>([], descriptor)
+export function items<T extends { [RouteItems]: Route.Tuple }>(self: T): T[typeof RouteItems] {
+  return self[RouteItems]
 }
 
-export function items<T extends RouteSet.Data<unknown, unknown, Route.Tuple>>(
-  self: T,
-): RouteSet.Items<T> {
-  return self[RouteItems] as RouteSet.Items<T>
-}
-
-export function descriptor<T extends RouteSet.Data<unknown, unknown, Route.Tuple>>(
+export function descriptor<T extends { readonly [RouteDescriptor]: unknown }>(
   self: T,
 ): T[typeof RouteDescriptor]
-export function descriptor<E>(self: RouteSet.Data<unknown, unknown, Route.Tuple>): E
-export function descriptor<T extends RouteSet.Data<unknown, unknown, Route.Tuple>>(
+export function descriptor<E>(self: { readonly [RouteDescriptor]: unknown }): E
+export function descriptor<T extends { readonly [RouteDescriptor]: unknown }>(
   self: Iterable<T>,
 ): Array<T[typeof RouteDescriptor]>
 export function descriptor(
-  self:
-    | RouteSet.Data<unknown, unknown, Route.Tuple>
-    | Iterable<RouteSet.Data<unknown, unknown, Route.Tuple>>,
+  self: { readonly [RouteDescriptor]: unknown } | Iterable<{ readonly [RouteDescriptor]: unknown }>,
 ): unknown {
   if (RouteDescriptor in self) {
     return self[RouteDescriptor]
@@ -347,23 +343,11 @@ export function descriptor(
   return [...self].map((r) => r[RouteDescriptor])
 }
 
-export type ExtractBindings<M extends Route.Tuple> = M extends [
-  infer Head,
-  ...infer Tail extends Route.Tuple,
-]
-  ? Head extends Route<unknown, infer B, unknown, unknown, unknown>
-    ? ShallowMerge<B, ExtractBindings<Tail>>
-    : ExtractBindings<Tail>
-  : {}
-
 // Shallow merge two object types.
 // For overlapping keys, intersect the values.
 type ShallowMerge<A, B> = Omit<A, keyof B> & {
   [K in keyof B]: K extends keyof A ? A[K] & B[K] : B[K]
 }
-
-export type ExtractContext<Items extends Route.Tuple, Descriptor> = ExtractBindings<Items> &
-  Descriptor
 
 /**
  * Phantom marker for services that are provided automatically. Routes may declare them as

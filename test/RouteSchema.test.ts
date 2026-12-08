@@ -938,7 +938,7 @@ test.describe(`${RouteSchema.schemaError.name}()`, () => {
   )
 
   test.it("schemaError route has E=never", () => {
-    const _routeSet = RouteSchema.schemaError(NotFound, { status: 404 })(Route.empty)
+    const _routeSet = RouteSchema.schemaError(NotFound, { status: 404 })
 
     type Items = Route.RouteSet.Items<typeof _routeSet>
     type ErrorRoute = Items[0]

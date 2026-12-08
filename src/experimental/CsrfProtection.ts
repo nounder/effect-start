@@ -92,58 +92,49 @@ export function make(options?: Options) {
     ? new Set(["same-origin", "same-site"])
     : new Set(["same-origin"])
 
-  return <D, SB, P extends Route.Route.Tuple>(
-    self: Route.RouteSet<D, SB, P>,
-  ): Route.RouteSet<D, SB, [...P, Route.Route<{}, {}, unknown, never, Route.Request>]> => {
-    const route = RouteMount.fromHandler<{}, {}, unknown, never, Route.Request>((_context, next) =>
-      Effect.gen(function* () {
-        const request = yield* Route.Request
-        const method = request.method.toUpperCase()
+  return RouteMount.fromHandler<{}, {}, unknown, never, Route.Request>((_context, next) =>
+    Effect.gen(function* () {
+      const request = yield* Route.Request
+      const method = request.method.toUpperCase()
 
-        if (SAFE_METHODS.has(method)) {
-          return yield* next
-        }
+      if (SAFE_METHODS.has(method)) {
+        return yield* next
+      }
 
-        const secFetchSite = request.headers.get("sec-fetch-site")
+      const secFetchSite = request.headers.get("sec-fetch-site")
 
-        if (secFetchSite === null) {
-          return yield* next
-        }
+      if (secFetchSite === null) {
+        return yield* next
+      }
 
-        if (!originMatchesBase(request) && !originTrusted(request, trustedOrigins)) {
-          const origin = request.headers.get("origin")
-          const url = new URL(request.url)
-          const base = `${url.protocol}//${url.host}`
-          return reject(`HTTP Origin header (${origin}) didn't match request.base_url (${base})`)
-        }
+      if (!originMatchesBase(request) && !originTrusted(request, trustedOrigins)) {
+        const origin = request.headers.get("origin")
+        const url = new URL(request.url)
+        const base = `${url.protocol}//${url.host}`
+        return reject(`HTTP Origin header (${origin}) didn't match request.base_url (${base})`)
+      }
 
-        const value = secFetchSite.toLowerCase()
+      const value = secFetchSite.toLowerCase()
 
-        if (safeFetchSites.has(value)) {
-          const entity = yield* next
-          return Entity.merge(entity, {
-            headers: { vary: "Sec-Fetch-Site" },
-          })
-        }
+      if (safeFetchSites.has(value)) {
+        const entity = yield* next
+        return Entity.merge(entity, {
+          headers: { vary: "Sec-Fetch-Site" },
+        })
+      }
 
-        if (value === "cross-site" && originTrusted(request, trustedOrigins)) {
-          const entity = yield* next
-          return Entity.merge(entity, {
-            headers: { vary: "Sec-Fetch-Site" },
-          })
-        }
+      if (value === "cross-site" && originTrusted(request, trustedOrigins)) {
+        const entity = yield* next
+        return Entity.merge(entity, {
+          headers: { vary: "Sec-Fetch-Site" },
+        })
+      }
 
-        return reject(
-          value === "cross-site"
-            ? "Sec-Fetch-Site header (cross-site) indicates a cross-site request"
-            : `Sec-Fetch-Site header is invalid (${JSON.stringify(value)})`,
-        )
-      }),
-    )
-
-    return Route.set(
-      [...Route.items(self), route] as [...P, Route.Route<{}, {}, unknown, never, Route.Request>],
-      Route.descriptor(self),
-    )
-  }
+      return reject(
+        value === "cross-site"
+          ? "Sec-Fetch-Site header (cross-site) indicates a cross-site request"
+          : `Sec-Fetch-Site header is invalid (${JSON.stringify(value)})`,
+      )
+    }),
+  )
 }

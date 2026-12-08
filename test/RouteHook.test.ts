@@ -13,7 +13,6 @@ test.it("passes bindings", () => {
   }
 
   const routes = Route.make(
-    Route.empty,
     Route.filter(() => Effect.succeed(filterResult)),
     Route.text((context) => {
       test.expectTypeOf(context).toExtend<typeof filterResult.context>()
@@ -26,7 +25,8 @@ test.it("passes bindings", () => {
     .expectTypeOf(routes)
     .toExtend<
       Route.RouteSet<
-        {},
+        unknown,
+        typeof filterResult.context,
         {},
         [
           Route.Route<{}, typeof filterResult.context, unknown>,

@@ -13,36 +13,22 @@ type FilterHandlerInput<BIn, BOut, E, R> =
       | FilterResult<BOut, E, R>
       | Generator<Effect.Effect<unknown, E, R>, { context: BOut }, unknown>)
 
-export function filter<
-  D,
-  SB,
-  P extends Route.Route.Tuple,
-  BOut extends Record<string, unknown>,
-  E = never,
-  R = never,
-  BIn = D & SB & Route.ExtractBindings<P>,
->(filterHandler: FilterHandlerInput<BIn, BOut, E, R>) {
+// An annotated context declares what the filter needs from the list it is placed in.
+export function filter<BOut extends Record<string, unknown>, E = never, R = never, N = unknown>(
+  filterHandler: FilterHandlerInput<RouteMount.Given<N>, BOut, E, R>,
+): Route.RouteSet<N, BOut, {}, [Route.Route<{}, BOut, unknown, E, R>]> {
   const normalized = normalizeFilterHandler(filterHandler)
 
-  return function (
-    self: Route.RouteSet<D, SB, P>,
-  ): Route.RouteSet<D, SB, [...P, Route.Route<{}, BOut, unknown, E, R>]> {
-    const route = RouteMount.fromHandler<{}, BOut, unknown, E, R>(
-      (context: BOut, next: Entity.Entity<unknown, never>) =>
-        Effect.gen(function* () {
-          const filterResult = yield* normalized(context as unknown as BIn)
-          if (!filterResult) return yield* next
-          const ref = yield* Route.RouteContext
-          ref.context = { ...context, ...filterResult.context }
-          return yield* next
-        }),
-    )
-
-    return Route.set(
-      [...Route.items(self), route] as [...P, Route.Route<{}, BOut, unknown, E, R>],
-      Route.descriptor(self),
-    )
-  }
+  return RouteMount.fromHandler<{}, BOut, unknown, E, R>(
+    (context: BOut, next: Entity.Entity<unknown, never>) =>
+      Effect.gen(function* () {
+        const filterResult = yield* normalized(context as unknown as RouteMount.Given<N>)
+        if (!filterResult) return yield* next
+        const ref = yield* Route.RouteContext
+        ref.context = { ...context, ...filterResult.context }
+        return yield* next
+      }),
+  )
 }
 
 function isGenerator(value: unknown): value is Generator {

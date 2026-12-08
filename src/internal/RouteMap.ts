@@ -42,12 +42,11 @@ type PrefixKeys<T, Prefix extends string> = {
   [K in keyof T as K extends string ? `${Prefix}${K}` : never]: T[K]
 }
 
-type InferItems<T> =
-  T extends Route.RouteSet.Data<unknown, unknown, infer M>
-    ? M
-    : T extends Route.Route.Tuple
-      ? T
-      : []
+type InferItems<T> = T extends { [Route.RouteItems]: infer M extends Route.Route.Tuple }
+  ? M
+  : T extends Route.Route.Tuple
+    ? T
+    : []
 
 type LayerItems<T extends RouteMapInput> = "*" extends keyof T ? InferItems<T["*"]> : []
 

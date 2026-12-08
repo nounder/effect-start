@@ -22,6 +22,7 @@ test.it("uses GET method", async () => {
 
   test.expectTypeOf(route).toMatchTypeOf<
     Route.RouteSet<
+      unknown,
       {},
       {},
       [
@@ -179,7 +180,7 @@ test.describe("use", () => {
     test.expect(Route.items(routes)).toHaveLength(5)
 
     // First use() - adds answer context
-    test.expectTypeOf<Route.RouteSet.Descriptor<Items[0]>>().toMatchObjectType<{ method: "*" }>()
+    test.expectTypeOf<Items[0][typeof Route.RouteDescriptor]>().toMatchObjectType<{ method: "*" }>()
 
     test.expectTypeOf<Route.Route.Bindings<Items[0]>>().toMatchTypeOf<{ answer: number }>()
 
@@ -189,7 +190,7 @@ test.describe("use", () => {
     }>()
 
     // Second use() - adds doubledAnswer context (own binding only)
-    test.expectTypeOf<Route.RouteSet.Descriptor<Items[1]>>().toMatchObjectType<{ method: "*" }>()
+    test.expectTypeOf<Items[1][typeof Route.RouteDescriptor]>().toMatchObjectType<{ method: "*" }>()
 
     test.expectTypeOf<Route.Route.Bindings<Items[1]>>().toMatchTypeOf<{
       doubledAnswer: number
@@ -201,7 +202,9 @@ test.describe("use", () => {
     }>()
 
     // GET filter route (own binding only)
-    test.expectTypeOf<Route.RouteSet.Descriptor<Items[2]>>().toMatchObjectType<{ method: "GET" }>()
+    test
+      .expectTypeOf<Items[2][typeof Route.RouteDescriptor]>()
+      .toMatchObjectType<{ method: "GET" }>()
 
     test.expectTypeOf<Route.Route.Bindings<Items[2]>>().toMatchTypeOf<{
       getter: boolean
@@ -213,7 +216,7 @@ test.describe("use", () => {
     }>()
 
     // GET text route (no own bindings)
-    test.expectTypeOf<Route.RouteSet.Descriptor<Items[3]>>().toMatchObjectType<{
+    test.expectTypeOf<Items[3][typeof Route.RouteDescriptor]>().toMatchObjectType<{
       method: "GET"
       format: "text"
     }>()
@@ -226,7 +229,7 @@ test.describe("use", () => {
     }>()
 
     // POST route (no own bindings)
-    test.expectTypeOf<Route.RouteSet.Descriptor<Items[4]>>().toMatchObjectType<{
+    test.expectTypeOf<Items[4][typeof Route.RouteDescriptor]>().toMatchObjectType<{
       method: "POST"
       format: "json"
     }>()
@@ -252,13 +255,109 @@ test.it("Route.make returns an iterable RouteSet", () => {
 
   test.expectTypeOf(routes).toExtend<Route.RouteSet.Any>()
 
-  test.expectTypeOf(routes).toExtend<Route.RouteSet<unknown, unknown, Route.Route.Tuple>>()
+  test.expectTypeOf(routes).toExtend<Route.RouteSet<unknown, unknown, unknown, Route.Route.Tuple>>()
 
   test.expect(routes[Route.TypeId]).toBe(Route.TypeId)
 
   test.expect([...routes]).toEqual(Route.items(routes))
   test.expect("pipe" in routes).toBe(false)
   test.expectTypeOf(routes).not.toHaveProperty("pipe")
+})
+
+test.describe("composition", () => {
+  test.it("treats a handler as a set of one route", () => {
+    const leaf = Route.text("hello")
+
+    test.expect(Route.isRouteSet(leaf)).toBe(true)
+    test.expect(Route.descriptor(Route.items(leaf))).toEqual([{ format: "text" }])
+    test.expect(Route.descriptor(Route.items(Route.get(leaf, leaf)))).toEqual([
+      { method: "GET", format: "text" },
+      { method: "GET", format: "text" },
+    ])
+  })
+
+  test.it("applies a shared set to the routes that follow it", () => {
+    const todos = Route.make(
+      Route.use(Route.filter({ context: { answer: 42 } })),
+      Route.describe({ label: "todos" }),
+    )
+
+    const routes = Route.make(
+      todos,
+      Route.get(
+        Route.json(function* (ctx) {
+          test.expectTypeOf(ctx).toMatchObjectType<{
+            method: "GET"
+            format: "json"
+            label: "todos"
+            answer: number
+          }>()
+
+          return { answer: ctx.answer }
+        }),
+      ),
+    )
+
+    type Items = Route.RouteSet.Items<typeof routes>
+
+    test.expectTypeOf<Items[0][typeof Route.RouteDescriptor]>().toEqualTypeOf<{ method: "*" }>()
+    test
+      .expectTypeOf<Items[1]>()
+      .toExtend<Route.Route<{ method: "GET"; format: "json"; label: "todos" }>>()
+    test
+      .expect(Route.descriptor(Route.items(routes)))
+      .toEqual([{ method: "*" }, { method: "GET", label: "todos", format: "json" }])
+  })
+
+  test.it("scopes shared middleware to the method list it is placed in", () => {
+    const auth = Route.use(Route.filter({ context: { user: "ada" } }))
+
+    const routes = Route.make(
+      Route.get(
+        auth,
+        Route.text((ctx) => {
+          test.expectTypeOf(ctx.user).toEqualTypeOf<string>()
+
+          return Effect.succeed(ctx.user)
+        }),
+      ),
+      Route.post(Route.text("open")),
+    )
+
+    type Items = Route.RouteSet.Items<typeof routes>
+
+    test.expectTypeOf<Items[0][typeof Route.RouteDescriptor]>().toEqualTypeOf<{ method: "GET" }>()
+    test
+      .expect(Route.descriptor(Route.items(routes)))
+      .toEqual([
+        { method: "GET" },
+        { method: "GET", format: "text" },
+        { method: "POST", format: "text" },
+      ])
+  })
+
+  test.it("checks the context a filter declares where it is placed", () => {
+    const double = Route.filter((ctx: { answer: number }) => ({
+      context: { doubled: ctx.answer * 2 },
+    }))
+
+    const routes = Route.make(
+      Route.use(Route.filter({ context: { answer: 42 } })),
+      Route.use(double),
+      Route.get(
+        Route.text((ctx) => {
+          test.expectTypeOf(ctx.doubled).toEqualTypeOf<number>()
+
+          return Effect.succeed("ok")
+        }),
+      ),
+    )
+
+    test.expect(Route.items(routes)).toHaveLength(3)
+
+    // @ts-expect-error - nothing before it provides the answer
+    Route.make(Route.use(double))
+  })
 })
 
 test.it("schemaHeaders flattens method into route descriptor", () => {
@@ -346,7 +445,7 @@ test.it("schemaHeaders flattens method into route descriptor", () => {
   >()
 
   // POST text route (no own bindings)
-  test.expectTypeOf<Route.RouteSet.Descriptor<Items[4]>>().toMatchObjectType<{
+  test.expectTypeOf<Items[4][typeof Route.RouteDescriptor]>().toMatchObjectType<{
     method: "POST"
     format: "text"
   }>()

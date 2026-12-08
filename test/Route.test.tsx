@@ -371,7 +371,7 @@ test.describe(Route.lazy, () => {
 
 test.describe(Route.devOnly, () => {
   test.it("marks development route descriptors with dev=true", () => {
-    const routes = Route.get(Route.devOnly, Route.text("public"))
+    const routes = Route.get(Route.devOnly(), Route.text("public"))
     const routeItems = Route.items(routes)
     const descriptors = Route.descriptor(routeItems)
 
@@ -386,7 +386,7 @@ test.describe(Route.devOnly, () => {
       const context = yield* Effect.context<Development.Development>()
       const handler = RouteHttp.toWebHandlerWith(context)(
         Route.get(
-          Route.devOnly,
+          Route.devOnly(),
           Route.filter(function* (ctx) {
             return { context: { fromFilter: ctx.dev } }
           }),
@@ -411,7 +411,7 @@ test.describe(Route.devOnly, () => {
 
   test.it("development handler halts outside dev", () =>
     Effect.gen(function* () {
-      const handler = RouteHttp.toWebHandler(Route.get(Route.devOnly, Route.text("public")))
+      const handler = RouteHttp.toWebHandler(Route.get(Route.devOnly(), Route.text("public")))
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
 
@@ -424,7 +424,7 @@ test.describe(Route.devOnly, () => {
       const context = yield* Effect.context<Development.Development>()
       const handler = RouteHttp.toWebHandlerWith(context)(
         Route.get(
-          Route.devOnly,
+          Route.devOnly(),
           Route.text(function* (ctx) {
             return `dev=${ctx.dev}`
           }),
@@ -443,7 +443,7 @@ test.describe(Route.devOnly, () => {
       const context = yield* Effect.context<Development.Development>()
       const handler = RouteHttp.toWebHandlerWith(context)(
         Route.post(
-          Route.devOnly,
+          Route.devOnly(),
           Route.text(function* () {
             return Entity.make("Unknown user.", { status: 400 })
           }),
@@ -462,7 +462,7 @@ test.describe(Route.devOnly, () => {
       const context = yield* Effect.context<Development.Development>()
       const handler = RouteHttp.toWebHandlerWith(context)(
         Route.post(
-          Route.devOnly,
+          Route.devOnly(),
           Route.handle(function* () {
             return Entity.make("", {
               status: 303,
@@ -531,6 +531,127 @@ test.describe("Route.make middleware ordering", () => {
 
     // @ts-expect-error - wildcard middleware must come first
     Route.make(route, middleware)
+  })
+})
+
+test.describe(Route.describe, () => {
+  test.it("adds metadata to the handler context and to the routes that follow it", () => {
+    const routes = Route.make(
+      Route.use(Route.filter({ context: { answer: 42 } })),
+      Route.get(
+        Route.describe({ label: "ready" }),
+        Route.describe({ tags: ["a", "b"] }),
+        Route.filter((ctx) => {
+          test.expectTypeOf(ctx.label).toEqualTypeOf<"ready">()
+
+          return { context: { checked: true } }
+        }),
+        Route.json(function* (ctx) {
+          test.expectTypeOf(ctx.method).toEqualTypeOf<"GET">()
+          test.expectTypeOf(ctx.label).toEqualTypeOf<"ready">()
+          test.expectTypeOf(ctx.answer).toEqualTypeOf<number>()
+          test.expectTypeOf(ctx.checked).toEqualTypeOf<boolean>()
+
+          return { label: ctx.label }
+        }),
+      ),
+      Route.post(Route.text("plain")),
+    )
+
+    type Items = Route.RouteSet.Items<typeof routes>
+
+    test.expectTypeOf<Items[2][typeof Route.RouteDescriptor]>().toEqualTypeOf<{
+      method: "GET"
+      label: "ready"
+      tags: readonly ["a", "b"]
+      format: "json"
+    }>()
+
+    test
+      .expect(Route.descriptor(Route.items(routes)))
+      .toEqual([
+        { method: "*" },
+        { method: "GET", label: "ready", tags: ["a", "b"] },
+        { method: "GET", label: "ready", tags: ["a", "b"], format: "json" },
+        { method: "POST", format: "text" },
+      ])
+  })
+
+  test.it("lets a format-specific handler keep its own format", () => {
+    const routes = Route.get(
+      Route.describe({ format: "text" }),
+      Route.json(function* (ctx) {
+        test.expectTypeOf(ctx.format).toEqualTypeOf<"json">()
+
+        return {}
+      }),
+    )
+
+    test.expect(Route.descriptor(Route.items(routes))).toEqual([{ method: "GET", format: "json" }])
+  })
+
+  test.it("does not accept a method", () => {
+    // @ts-expect-error - the method comes from Route.get and friends
+    Route.describe({ method: "GET" })
+  })
+
+  test.it("applies to the sets that follow it, method lists included", () => {
+    const routes = Route.make(
+      Route.get(Route.text("before")),
+      Route.describe({ label: "todos" }),
+      Route.post(
+        Route.json(function* (ctx) {
+          test.expectTypeOf(ctx.label).toEqualTypeOf<"todos">()
+
+          return { label: ctx.label }
+        }),
+      ),
+    )
+
+    test.expect(Route.descriptor(Route.items(routes))).toEqual([
+      { method: "GET", format: "text" },
+      { method: "POST", label: "todos", format: "json" },
+    ])
+  })
+
+  test.it("is kept inside the method list it is placed in", () => {
+    const routes = Route.make(
+      Route.describe({ label: "outer" }),
+      Route.get(
+        Route.describe({ label: "inner", draft: true }),
+        Route.text((ctx) => {
+          test.expectTypeOf(ctx.label).toEqualTypeOf<"inner">()
+
+          return Effect.succeed(ctx.label)
+        }),
+      ),
+      Route.post(
+        Route.text((ctx) => {
+          test.expectTypeOf(ctx.label).toEqualTypeOf<"outer">()
+          test.expectTypeOf(ctx).not.toHaveProperty("draft")
+
+          return Effect.succeed(ctx.label)
+        }),
+      ),
+    )
+
+    test.expect(Route.descriptor(Route.items(routes))).toEqual([
+      { method: "GET", label: "inner", draft: true, format: "text" },
+      { method: "POST", label: "outer", format: "text" },
+    ])
+  })
+
+  test.it("gives its format to Route.handle", () => {
+    const routes = Route.get(
+      Route.describe({ format: "text" }),
+      Route.handle((ctx) => {
+        test.expectTypeOf(ctx.format).toEqualTypeOf<"text">()
+
+        return Effect.succeed("plain")
+      }),
+    )
+
+    test.expect(Route.descriptor(Route.items(routes))).toEqual([{ method: "GET", format: "text" }])
   })
 })
 

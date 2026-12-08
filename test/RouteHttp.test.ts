@@ -288,8 +288,8 @@ test.it("includes descriptor properties in handler context", () =>
 
 test.it("uses Route.describe for dispatch and handler context", () =>
   Effect.gen(function* () {
-    const routes = Route.make(
-      Route.describe({ method: "POST", format: "text", label: "ready" }),
+    const routes = Route.post(
+      Route.describe({ format: "text", label: "ready" }),
       Route.handle(function* (ctx) {
         test.expectTypeOf(ctx.method).toEqualTypeOf<"POST">()
         test.expectTypeOf(ctx.format).toEqualTypeOf<"text">()
@@ -317,6 +317,46 @@ test.it("uses Route.describe for dispatch and handler context", () =>
           .status,
       )
       .toBe(406)
+  }).pipe(Effect.runPromise),
+)
+
+test.it("runs method lists with the context of the sets before them", () =>
+  Effect.gen(function* () {
+    const routes = Route.make(
+      Route.use(Route.filter({ context: { answer: 42 } })),
+      Route.describe({ label: "todos" }),
+      Route.get(
+        Route.filter((ctx) => {
+          test.expectTypeOf(ctx.method).toEqualTypeOf<"GET">()
+
+          return { context: { doubled: ctx.answer * 2 } }
+        }),
+        Route.text(function* (ctx) {
+          return `${ctx.method} ${ctx.label} ${ctx.answer} ${ctx.doubled}`
+        }),
+      ),
+      Route.post(
+        Route.text(function* (ctx) {
+          test.expectTypeOf(ctx).not.toHaveProperty("doubled")
+
+          return `${ctx.method} ${ctx.label} ${ctx.answer}`
+        }),
+      ),
+    )
+
+    test
+      .expect(Route.descriptor(Route.items(routes)))
+      .toEqual([
+        { method: "*" },
+        { method: "GET", label: "todos" },
+        { method: "GET", label: "todos", format: "text" },
+        { method: "POST", label: "todos", format: "text" },
+      ])
+
+    const client = TestHttpClient.fromHandler(RouteHttp.toWebHandler(routes))
+
+    test.expect(yield* (yield* client.get("http://localhost/test")).text).toBe("GET todos 42 84")
+    test.expect(yield* (yield* client.post("http://localhost/test")).text).toBe("POST todos 42")
   }).pipe(Effect.runPromise),
 )
 
@@ -834,7 +874,7 @@ test.describe(Route.devOnly, () => {
       const calls: Array<string> = []
       const handler = RouteHttp.toWebHandler(
         Route.get(
-          Route.devOnly,
+          Route.devOnly(),
           Route.text(function* () {
             calls.push("public")
             return "public"
@@ -855,7 +895,7 @@ test.describe(Route.devOnly, () => {
       const calls: Array<string> = []
       const handler = RouteHttp.toWebHandlerWith(runtime)(
         Route.get(
-          Route.devOnly,
+          Route.devOnly(),
           Route.text(function* () {
             calls.push("public")
             return "public"
@@ -881,7 +921,7 @@ test.describe(Route.devOnly, () => {
               return { context: { shared: true as const } }
             }),
           ),
-          Route.use(Route.devOnly),
+          Route.use(Route.devOnly()),
           Route.get(
             Route.text(function* (ctx) {
               return `${ctx.shared}:get`
@@ -914,9 +954,9 @@ test.describe(Route.devOnly, () => {
       Effect.gen(function* () {
         const context = inDevelopment ? yield* Layer.build(Development.layerTest) : Context.empty()
         const routes = Route.map({
-          "/mixed": Route.get(Route.devOnly, Route.text("public")),
+          "/mixed": Route.get(Route.devOnly(), Route.text("public")),
           "/development": {
-            "*": Route.use(Route.devOnly),
+            "*": Route.use(Route.devOnly()),
             "/public": Route.get(Route.text("public")),
           },
         })
@@ -1407,14 +1447,14 @@ test.describe("toWebHandler type constraints", () => {
   })
 
   test.it("rejects routes without method", () => {
-    const noMethod = Route.make(Route.empty, Route.text("hello"))
+    const noMethod = Route.text("hello")
     // @ts-expect-error
     RouteHttp.toWebHandler(noMethod)
   })
 
   test.it("rejects mixed routes where one has method and one doesn't", () => {
     const withMethod = Route.get(Route.text("hello"))
-    const withoutMethod = Route.make(Route.empty, Route.text("hello"))
+    const withoutMethod = Route.text("hello")
     const mixed = [...withMethod, ...withoutMethod] as const
     // @ts-expect-error
     RouteHttp.toWebHandler(mixed)

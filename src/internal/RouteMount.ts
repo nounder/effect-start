@@ -15,9 +15,9 @@ const routeVariance = {
 
 export function fromHandler<D, B, A, E = never, R = never>(
   handler: Route.Route.Handler<B & D, A, E, R>,
-  descriptor?: D,
+  descriptor: D = {} as D,
 ): Route.Route<D, B, A, E, R> {
-  const route = Object.assign(Route.set<D, B, [Route.Route<D, B, A, E, R>]>(), {
+  const route = Object.assign(Route.set<[Route.Route<D, B, A, E, R>], {}, B>(), {
     [RouteTypeId]: routeVariance,
     [Route.RouteDescriptor]: descriptor,
     handler,
@@ -27,185 +27,56 @@ export function fromHandler<D, B, A, E = never, R = never>(
   return route
 }
 
-export const use = makeMethodDescriber("*")
-export const get = makeMethodDescriber("GET")
-export const post = makeMethodDescriber("POST")
-export const put = makeMethodDescriber("PUT")
-export const del = makeMethodDescriber("DELETE")
-export const patch = makeMethodDescriber("PATCH")
-export const head = makeMethodDescriber("HEAD")
-export const options = makeMethodDescriber("OPTIONS")
+// Combines route sets into one. Each set applies to the ones that follow it.
+export const make = combinator({}, false)
+
+// Like make, for routes that run on every method. Goes before the method routes it applies to.
+export const use = combinator({ method: "*" }, false)
+
+// A method keeps what its sets provide and describe to itself: they only run for that method.
+export const get = combinator({ method: "GET" }, true)
+export const post = combinator({ method: "POST" }, true)
+export const put = combinator({ method: "PUT" }, true)
+export const del = combinator({ method: "DELETE" }, true)
+export const patch = combinator({ method: "PATCH" }, true)
+export const head = combinator({ method: "HEAD" }, true)
+export const options = combinator({ method: "OPTIONS" }, true)
 
 /**
- * Builds a route set from mounted routes or from a descriptor followed by route operations. Place
- * wildcard middleware before method-specific routes.
+ * Adds static metadata to the routes that follow it in the same list, and to the context of their
+ * handlers. The method is set by `Route.get` and friends.
  */
-export function make(): Route.RouteSet
-export function make<A extends RouteTuple>(a: Stage<{}, A>): Route.RouteSet<{}, {}, A>
-export function make<A extends RouteTuple, B extends RouteTuple>(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-): Route.RouteSet<{}, {}, [...A, ...B]>
-export function make<A extends RouteTuple, B extends RouteTuple, C extends RouteTuple>(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
-  E extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-  e: Next<[...A, ...B, ...C, ...D], E>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
-  E extends RouteTuple,
-  F extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-  e: Next<[...A, ...B, ...C, ...D], E>,
-  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
-  E extends RouteTuple,
-  F extends RouteTuple,
-  G extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-  e: Next<[...A, ...B, ...C, ...D], E>,
-  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
-  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
-  E extends RouteTuple,
-  F extends RouteTuple,
-  G extends RouteTuple,
-  H extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-  e: Next<[...A, ...B, ...C, ...D], E>,
-  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
-  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
-  h: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G], H>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H]>
-export function make<
-  A extends RouteTuple,
-  B extends RouteTuple,
-  C extends RouteTuple,
-  D extends RouteTuple,
-  E extends RouteTuple,
-  F extends RouteTuple,
-  G extends RouteTuple,
-  H extends RouteTuple,
-  I extends RouteTuple,
->(
-  a: Stage<{}, A>,
-  b: Next<A, B>,
-  c: Next<[...A, ...B], C>,
-  d: Next<[...A, ...B, ...C], D>,
-  e: Next<[...A, ...B, ...C, ...D], E>,
-  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
-  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
-  h: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G], H>,
-  i: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H], I>,
-): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H, ...I]>
-export function make<
-  Descriptor extends {},
-  A extends AnySet,
-  B extends AnySet = A,
-  C extends AnySet = B,
-  D extends AnySet = C,
-  E extends AnySet = D,
-  F extends AnySet = E,
-  G extends AnySet = F,
-  H extends AnySet = G,
-  I extends AnySet = H,
->(
-  description: Route.RouteSet<Descriptor>,
-  ab: (a: Route.RouteSet<NoInfer<Descriptor>>) => A,
-  bc?: (b: A) => B,
-  cd?: (c: B) => C,
-  de?: (d: C) => D,
-  ef?: (e: D) => E,
-  fg?: (f: E) => F,
-  gh?: (g: F) => G,
-  hi?: (h: G) => H,
-  ij?: (i: H) => I,
-): Route.RouteSet<
-  Route.RouteSet.Descriptor<I>,
-  {},
-  DescribeItems<Route.RouteSet.Descriptor<I>, Route.RouteSet.Items<I>>
->
-export function make(...parts: Array<unknown>): AnySet {
-  const description = parts[0]
-  if (Route.isRouteSet(description) && typeof parts[1] === "function") {
-    const result = parts.slice(1).reduce<AnySet>((self, operation) => {
-      if (operation === undefined) return self
-      if (typeof operation !== "function") throw new TypeError("Expected a route operation")
-      return operation(self)
-    }, description)
-    const descriptor = Route.descriptor(result) as object
-    return Route.set(describeItems(result, descriptor), descriptor)
-  }
-
-  return Route.set(
-    parts.flatMap((part) => {
-      if (!Route.isRouteSet(part)) throw new TypeError("Expected a route set")
-      return Route.items(part)
-    }),
-  )
+export function describe<const X extends object>(
+  extra: X & { method?: never },
+): Route.RouteSet<unknown, {}, { -readonly [K in keyof X]: X[K] }, []> {
+  return Route.set([], { ...extra })
 }
 
-function makeMethodDescriber<M extends RouteMount.Method>(method: M): Describer<M> {
-  function describeMethod(...fs: Array<(self: AnySet) => AnySet>): Route.RouteSet.Any {
-    const result = fs.reduce<AnySet>((self, f) => f(self), Route.set([], { method }))
-    return Route.set(describeItems(result, { method }))
-  }
-  return describeMethod as Describer<M>
-}
-
-function describeItems(routes: AnySet, descriptor: object): RouteTuple {
-  return Route.items(routes).map((item) =>
-    fromHandler(item.handler, { ...descriptor, ...(Route.descriptor(item) as object) }),
-  )
+function combinator<const Own extends object, Sealed extends boolean>(
+  own: Own,
+  sealed: Sealed,
+): Combinator<Types.Mutable<Own>, Sealed> {
+  return ((...children: Array<Route.RouteSet.Any>) => {
+    const routes: Route.Route.Tuple = []
+    let described: Record<string, unknown> = {}
+    for (const child of children) {
+      if (!Route.isRouteSet(child)) throw new TypeError("Expected a route set")
+      const scope: Record<string, unknown> = { ...own, ...described }
+      for (const route of child) {
+        const descriptor: Record<string, unknown> = {
+          ...scope,
+          ...(Route.descriptor(route) as object),
+        }
+        // a wildcard yields to a specific value of the enclosing scope
+        for (const key in descriptor) {
+          if (descriptor[key] === "*" && key in scope) descriptor[key] = scope[key]
+        }
+        routes.push(fromHandler(route.handler, descriptor))
+      }
+      described = { ...described, ...(child[Route.RouteDescribes] as object) }
+    }
+    return Route.set(routes, sealed ? {} : described)
+  }) as Combinator<Types.Mutable<Own>, Sealed>
 }
 
 export type MountedRoute = Route.Route<
@@ -224,169 +95,202 @@ export namespace RouteMount {
   export type Method = "*" | Http.Method
 }
 
-type RouteTuple = Route.Route.Tuple
+/**
+ * The handler context a set is given by the list it is placed in. Nothing is given when there is no
+ * surrounding list (`never`) or an untyped one (`any`).
+ */
+export type Given<N> = 0 extends 1 & N ? unknown : [N] extends [never] ? unknown : N
 
-type EmptySet<M extends RouteMount.Method, B> = Route.RouteSet<{ method: M }, B, []>
+type Shape = Route.RouteSet.Shape
 
-// Carries the preceding middleware bindings into each method handler through contextual typing.
-declare const MountBindings: unique symbol
+type Shapes = ReadonlyArray<Shape>
 
-export interface Stage<B, I extends RouteTuple> extends Route.RouteSet<{}, {}, I> {
-  readonly [MountBindings]?: (bindings: B) => void
+type Merge<A, B> = Omit<A, keyof B> & B
+
+// a wildcard yields to a specific value of the enclosing scope
+type Scoped<Outer, Own> = Omit<Outer, keyof Own> & {
+  [K in keyof Own]: Own[K] extends "*" ? (K extends keyof Outer ? Outer[K] : Own[K]) : Own[K]
 }
 
-type Next<P extends RouteTuple, I extends RouteTuple> = Stage<
-  Types.Simplify<WildcardBindings<P>>,
-  I
+// The context of a set: what the list is given, then what each set before it provides and describes.
+type Context<N, Own, Prev extends Shapes, Acc = Scoped<Given<N>, Own>> = Prev extends readonly [
+  infer Head extends Shape,
+  ...infer Tail extends Shapes,
+]
+  ? Context<N, Own, Tail, Merge<Acc, Head[1]> & Head[0]>
+  : Acc
+
+type MethodRoute = Route.Route.With<{ method: Http.Method }>
+
+type HasMethodRoute<Prev extends Shapes> = Prev extends readonly [
+  infer Head extends Shape,
+  ...infer Tail extends Shapes,
+]
+  ? Extract<Head[2][number], MethodRoute> extends never
+    ? HasMethodRoute<Tail>
+    : true
+  : false
+
+// Routes that run on every method have to come before the method routes they apply to.
+type InOrder<Prev extends Shapes> =
+  HasMethodRoute<Prev> extends true ? { [Route.RouteItems]: Array<MethodRoute> } : unknown
+
+// NoInfer keeps the context flowing down only: a set that needs nothing would widen it for the rest.
+type Child<N, Own, Prev extends Shapes, S extends Shape> = Route.RouteSet.Slot<
+  NoInfer<Context<N, Own, Prev>>,
+  S
 > &
-  (Extract<P[number], Route.Route.With<{ method: Http.Method }>> extends never
-    ? unknown
-    : Route.RouteSet<{}, {}, Array<Route.Route.With<{ method: Http.Method }>>>)
+  InOrder<Prev>
 
-type WildcardBindingsItem<T> =
-  T extends Route.Route<{ method: "*" }, infer B, unknown, unknown, unknown> ? B : {}
-
-type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (
-  k: infer I,
-) => void
-  ? I
-  : never
-
-type WildcardBindings<I extends RouteTuple> = UnionToIntersection<
-  {
-    [K in keyof I]: WildcardBindingsItem<I[K]>
-  }[number]
->
-
-type DescribeItems<D, I extends RouteTuple> = {
-  [K in keyof I]: I[K] extends Route.Route<infer RD, infer B, infer A, infer E, infer R>
-    ? Route.Route<Types.Simplify<Omit<D, keyof RD> & RD> & {}, B, A, E, R>
+type Stamp<Scope, I extends Route.Route.Tuple> = {
+  [K in keyof I]: I[K] extends Route.Route<infer D, infer B, infer A, infer E, infer R>
+    ? Route.Route<Types.Simplify<Scoped<Scope, D>>, B, A, E, R>
     : never
 }
 
-type AnySet = Route.RouteSet<unknown, unknown, RouteTuple>
+type Items<Scope, C extends Shapes, Out extends Route.Route.Tuple = []> = C extends readonly [
+  infer Head extends Shape,
+  ...infer Tail extends Shapes,
+]
+  ? Items<Merge<Scope, Head[1]>, Tail, [...Out, ...Stamp<Scope, Head[2]>]>
+  : Out
 
-interface Describer<M extends RouteMount.Method> {
-  <A extends AnySet, Bindings extends {} = {}>(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<A>>>
+type Gives<C extends Shapes, Acc = {}> = C extends readonly [
+  infer Head extends Shape,
+  ...infer Tail extends Shapes,
+]
+  ? Gives<Tail, Acc & Head[0]>
+  : Acc
 
-  <A extends AnySet, B extends AnySet, Bindings extends {} = {}>(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<B>>>
+type Describes<C extends Shapes, Acc = {}> = C extends readonly [
+  infer Head extends Shape,
+  ...infer Tail extends Shapes,
+]
+  ? Describes<Tail, Merge<Acc, Head[1]>>
+  : Acc
 
-  <A extends AnySet, B extends AnySet, C extends AnySet, Bindings extends {} = {}>(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<C>>>
+type Result<N, Own, Sealed extends boolean, C extends Shapes> = Route.RouteSet<
+  N,
+  Sealed extends true ? {} : Types.Simplify<Gives<C>>,
+  Sealed extends true ? {} : Types.Simplify<Describes<C>>,
+  Items<Own, C>
+>
 
-  <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    Bindings extends {} = {},
-  >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<D>>>
+interface Combinator<Own, Sealed extends boolean> {
+  (): Result<unknown, Own, Sealed, []>
 
-  <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    E extends AnySet,
-    Bindings extends {} = {},
-  >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-    ef: (e: D) => E,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<E>>>
+  <A extends Shape, N = unknown>(a: Child<N, Own, [], A>): Result<N, Own, Sealed, [A]>
 
-  <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    E extends AnySet,
-    F extends AnySet,
-    Bindings extends {} = {},
-  >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-    ef: (e: D) => E,
-    fg: (f: E) => F,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<F>>>
+  <A extends Shape, B extends Shape, N = unknown>(
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+  ): Result<N, Own, Sealed, [A, B]>
+
+  <A extends Shape, B extends Shape, C extends Shape, N = unknown>(
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+  ): Result<N, Own, Sealed, [A, B, C]>
+
+  <A extends Shape, B extends Shape, C extends Shape, D extends Shape, N = unknown>(
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+  ): Result<N, Own, Sealed, [A, B, C, D]>
 
   <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    E extends AnySet,
-    F extends AnySet,
-    G extends AnySet,
-    Bindings extends {} = {},
+    A extends Shape,
+    B extends Shape,
+    C extends Shape,
+    D extends Shape,
+    E extends Shape,
+    N = unknown,
   >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-    ef: (e: D) => E,
-    fg: (f: E) => F,
-    gh: (g: F) => G,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<G>>>
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+    e: Child<N, Own, [A, B, C, D], E>,
+  ): Result<N, Own, Sealed, [A, B, C, D, E]>
 
   <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    E extends AnySet,
-    F extends AnySet,
-    G extends AnySet,
-    H extends AnySet,
-    Bindings extends {} = {},
+    A extends Shape,
+    B extends Shape,
+    C extends Shape,
+    D extends Shape,
+    E extends Shape,
+    F extends Shape,
+    N = unknown,
   >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-    ef: (e: D) => E,
-    fg: (f: E) => F,
-    gh: (g: F) => G,
-    hi: (h: G) => H,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<H>>>
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+    e: Child<N, Own, [A, B, C, D], E>,
+    f: Child<N, Own, [A, B, C, D, E], F>,
+  ): Result<N, Own, Sealed, [A, B, C, D, E, F]>
 
   <
-    A extends AnySet,
-    B extends AnySet,
-    C extends AnySet,
-    D extends AnySet,
-    E extends AnySet,
-    F extends AnySet,
-    G extends AnySet,
-    H extends AnySet,
-    I extends AnySet,
-    Bindings extends {} = {},
+    A extends Shape,
+    B extends Shape,
+    C extends Shape,
+    D extends Shape,
+    E extends Shape,
+    F extends Shape,
+    G extends Shape,
+    N = unknown,
   >(
-    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
-    bc: (b: A) => B,
-    cd: (c: B) => C,
-    de: (d: C) => D,
-    ef: (e: D) => E,
-    fg: (f: E) => F,
-    gh: (g: F) => G,
-    hi: (h: G) => H,
-    ij: (i: H) => I,
-  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<I>>>
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+    e: Child<N, Own, [A, B, C, D], E>,
+    f: Child<N, Own, [A, B, C, D, E], F>,
+    g: Child<N, Own, [A, B, C, D, E, F], G>,
+  ): Result<N, Own, Sealed, [A, B, C, D, E, F, G]>
+
+  <
+    A extends Shape,
+    B extends Shape,
+    C extends Shape,
+    D extends Shape,
+    E extends Shape,
+    F extends Shape,
+    G extends Shape,
+    H extends Shape,
+    N = unknown,
+  >(
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+    e: Child<N, Own, [A, B, C, D], E>,
+    f: Child<N, Own, [A, B, C, D, E], F>,
+    g: Child<N, Own, [A, B, C, D, E, F], G>,
+    h: Child<N, Own, [A, B, C, D, E, F, G], H>,
+  ): Result<N, Own, Sealed, [A, B, C, D, E, F, G, H]>
+
+  <
+    A extends Shape,
+    B extends Shape,
+    C extends Shape,
+    D extends Shape,
+    E extends Shape,
+    F extends Shape,
+    G extends Shape,
+    H extends Shape,
+    I extends Shape,
+    N = unknown,
+  >(
+    a: Child<N, Own, [], A>,
+    b: Child<N, Own, [A], B>,
+    c: Child<N, Own, [A, B], C>,
+    d: Child<N, Own, [A, B, C], D>,
+    e: Child<N, Own, [A, B, C, D], E>,
+    f: Child<N, Own, [A, B, C, D, E], F>,
+    g: Child<N, Own, [A, B, C, D, E, F], G>,
+    h: Child<N, Own, [A, B, C, D, E, F, G], H>,
+    i: Child<N, Own, [A, B, C, D, E, F, G, H], I>,
+  ): Result<N, Own, Sealed, [A, B, C, D, E, F, G, H, I]>
 }

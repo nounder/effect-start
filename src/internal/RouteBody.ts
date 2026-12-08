@@ -27,7 +27,8 @@ type HandlerReturn<A, Value = A> =
   // support returing bytes from text/json/etc
   | Entity.Entity<Uint8Array, unknown>
   | Entity.Entity<Blob, unknown>
-  | ((self: Route.RouteSet.Any) => Route.RouteSet.Any)
+  // a route to answer with, like Route.redirect
+  | Route.RouteSet.Any
 
 type HandlerFunction<B, A, E, R, Value = A> = (
   context: Values.Simplify<B>,
@@ -92,10 +93,8 @@ export function normalize<B, A, E, R, Value = A>(
 }
 
 function normalizeToEntity(value: unknown): Effect.Effect<Entity.Entity<unknown>> {
-  if (typeof value === "function") {
-    const result = (value as (self: Route.RouteSet.Any) => Route.RouteSet.Any)(Route.empty)
-    const routes = Route.items(result)
-    const route = routes[0]
+  if (Route.isRouteSet(value)) {
+    const route = Route.items(value)[0]
     if (route) {
       return route.handler({}, Entity.make("")) as Effect.Effect<Entity.Entity<unknown>>
     }
@@ -106,27 +105,20 @@ function normalizeToEntity(value: unknown): Effect.Effect<Entity.Entity<unknown>
   return Effect.succeed(Entity.make(value, { status: 200 }))
 }
 
+type BodyContext<N, F extends Format> = Omit<RouteMount.Given<N>, "format"> & { format: F }
+
 export interface BuildReturn<Value, F extends Format, Body = never> {
   <
-    D,
-    B,
-    I extends Route.Route.Tuple,
     A extends (F extends "json" ? Value : Value | Stream.Stream<Value, unknown, unknown>) = Value,
     Y extends Effect.Effect<unknown, unknown, unknown> = never,
+    N = unknown,
   >(
-    handler: GeneratorHandler<
-      NoInfer<D & B & Route.ExtractBindings<I> & { format: F }>,
-      A,
-      Y,
-      Value
-    >,
-  ): (
-    self: Route.RouteSet<D, B, I>,
-  ) => Route.RouteSet<
-    D,
-    B,
+    handler: GeneratorHandler<BodyContext<N, F>, A, Y, Value>,
+  ): Route.RouteSet<
+    N,
+    {},
+    {},
     [
-      ...I,
       Route.Route<
         { format: F },
         {},
@@ -138,26 +130,17 @@ export interface BuildReturn<Value, F extends Format, Body = never> {
   >
 
   <
-    D,
-    B,
-    I extends Route.Route.Tuple,
     A extends (F extends "json" ? Value : Value | Stream.Stream<Value, unknown, unknown>) = Value,
     E = never,
     R = never,
+    N = unknown,
   >(
-    handler: HandlerInput<
-      NoInfer<D & B & Route.ExtractBindings<I> & { format: F }>,
-      A,
-      E,
-      R,
-      Value
-    >,
-  ): (
-    self: Route.RouteSet<D, B, I>,
-  ) => Route.RouteSet<
-    D,
-    B,
-    [...I, Route.Route<{ format: F }, {}, [Body] extends [never] ? A : Body, E, R>]
+    handler: HandlerInput<BodyContext<N, F>, A, E, R, Value>,
+  ): Route.RouteSet<
+    N,
+    {},
+    {},
+    [Route.Route<{ format: F }, {}, [Body] extends [never] ? A : Body, E, R>]
   >
 }
 
@@ -170,32 +153,21 @@ export function build<Value, F extends Format>(options: {
   format: F
   handle?: (body: Value) => unknown
 }): unknown {
-  const { handle: handleBody, ...descriptors } = options
   return function <
-    D,
-    B,
-    I extends Route.Route.Tuple,
     A extends (F extends "json" ? Value : Value | Stream.Stream<Value, unknown, unknown>),
     E = never,
     R = never,
-  >(
-    handler: HandlerInput<
-      NoInfer<D & B & Route.ExtractBindings<I> & { format: F }>,
-      A,
-      E,
-      R,
-      Value
-    >,
-  ) {
-    return (self: Route.RouteSet<D, B, I>) => {
-      const contentType = formatToContentType[descriptors.format]
-      const baseHandler = normalize(handler)
-      const wrappedHandler: Route.Route.Handler<{ format: F }, A, E, R> = (ctx, next) =>
-        baseHandler(ctx as D & B & Route.ExtractBindings<I> & { format: F }, next).pipe(
+    N = unknown,
+  >(handler: HandlerInput<BodyContext<N, F>, A, E, R, Value>) {
+    const contentType = formatToContentType[options.format]
+    const baseHandler = normalize(handler)
+    return RouteMount.fromHandler<{ format: F }, {}, A, E, R>(
+      (ctx, next) =>
+        baseHandler(ctx as BodyContext<N, F>, next).pipe(
           Effect.map((entity) => {
             const body =
-              handleBody && !StreamExtra.isStream(entity.body)
-                ? handleBody(entity.body as unknown as Value)
+              options.handle && !StreamExtra.isStream(entity.body)
+                ? options.handle(entity.body as unknown as Value)
                 : entity.body
             if (
               body === entity.body &&
@@ -212,77 +184,35 @@ export function build<Value, F extends Format>(options: {
                   : { ...entity.headers, "content-type": contentType },
             })
           }),
-        )
-
-      const route = RouteMount.fromHandler<{ format: F }, {}, A, E, R>(wrappedHandler, descriptors)
-
-      return Route.set<D, B, [...I, Route.Route<{ format: F }, {}, A, E, R>]>(
-        [...Route.items(self), route],
-        Route.descriptor(self),
-      )
-    }
+        ),
+      { format: options.format },
+    )
   } as BuildReturn<Value, F>
 }
 
 export type RenderValue = string | Uint8Array | Stream.Stream<string | Uint8Array, unknown, unknown>
 
-type DefaultFormat<F> = F extends null | undefined ? "*" : F
-
-type HandleDescriptor<D> = {
-  format: "format" extends keyof D ? DefaultFormat<D["format"]> : "*"
+// handle answers any format unless the list it is placed in describes one
+type HandleContext<N> = Omit<RouteMount.Given<N>, "format"> & {
+  format: RouteMount.Given<N> extends { format: infer F } ? F : "*"
 }
 
-type HandleContext<D, B, I extends Route.Route.Tuple> = Omit<D, "format"> &
-  B &
-  Route.ExtractBindings<I> &
-  HandleDescriptor<D>
-
 export function handle<
-  D extends {},
-  B,
-  I extends Route.Route.Tuple,
   A extends RenderValue,
   Y extends Effect.Effect<unknown, unknown, unknown>,
+  N = unknown,
 >(
-  handler: GeneratorHandler<NoInfer<HandleContext<D, B, I>>, A, Y>,
-): (
-  self: Route.RouteSet<D, B, I>,
-) => Route.RouteSet<
-  D,
-  B,
-  [...I, Route.Route<HandleDescriptor<D>, {}, A, YieldError<Y>, YieldContext<Y>>]
->
-export function handle<
-  D extends {},
-  B,
-  I extends Route.Route.Tuple,
-  A extends RenderValue,
-  E = never,
-  R = never,
->(
-  handler: HandlerInput<NoInfer<HandleContext<D, B, I>>, A, E, R>,
-): (
-  self: Route.RouteSet<D, B, I>,
-) => Route.RouteSet<D, B, [...I, Route.Route<HandleDescriptor<D>, {}, A, E, R>]>
-export function handle<
-  D extends {},
-  B,
-  I extends Route.Route.Tuple,
-  A extends RenderValue,
-  E = never,
-  R = never,
->(handler: HandlerInput<NoInfer<HandleContext<D, B, I>>, A, E, R>) {
-  return (self: Route.RouteSet<D, B, I>) => {
-    const baseHandler = normalize(handler)
-    const descriptor = Route.descriptor(self)
-    const route = RouteMount.fromHandler<HandleDescriptor<D>, {}, A, E, R>(
-      (ctx, next) => baseHandler(ctx as HandleContext<D, B, I>, next),
-      { format: (descriptor as { format?: Format })?.format ?? "*" } as HandleDescriptor<D>,
-    )
-
-    return Route.set<D, B, [...I, Route.Route<HandleDescriptor<D>, {}, A, E, R>]>(
-      [...Route.items(self), route],
-      descriptor,
-    )
-  }
+  handler: GeneratorHandler<HandleContext<N>, A, Y>,
+): Route.RouteSet<N, {}, {}, [Route.Route<{ format: "*" }, {}, A, YieldError<Y>, YieldContext<Y>>]>
+export function handle<A extends RenderValue, E = never, R = never, N = unknown>(
+  handler: HandlerInput<HandleContext<N>, A, E, R>,
+): Route.RouteSet<N, {}, {}, [Route.Route<{ format: "*" }, {}, A, E, R>]>
+export function handle<A extends RenderValue, E = never, R = never, N = unknown>(
+  handler: HandlerInput<HandleContext<N>, A, E, R>,
+): Route.RouteSet<N, {}, {}, [Route.Route<{ format: "*" }, {}, A, E, R>]> {
+  const baseHandler = normalize(handler)
+  return RouteMount.fromHandler<{ format: "*" }, {}, A, E, R>(
+    (ctx, next) => baseHandler(ctx as HandleContext<N>, next),
+    { format: "*" },
+  )
 }

@@ -191,14 +191,24 @@ export default Start.pack(Route.layer(routes))
 Start.runMain(import.meta)
 ```
 
-Use `Route.describe` as the first argument to `Route.make` to declare a method and custom metadata for a handler. The descriptor fields are available in its context.
+Everything passed to `Route.make`, `Route.use` and the method functions is a route set, and each one applies to the ones that follow it. `Route.describe` attaches custom metadata to the routes after it; the fields are available in the handler context. Inside a method it stays in that method.
 
 ```ts
-const health = Route.make(
-  Route.describe({ method: "GET", label: "ready" }),
-  Route.handle(function* (ctx) {
-    return ctx.label
-  }),
+const todos = Route.make(
+  Route.describe({ label: "todos" }),
+  Route.get(
+    Route.text(function* (ctx) {
+      return ctx.label
+    }),
+  ),
+  Route.post(
+    // only describes the POST routes
+    Route.describe({ audit: true }),
+    Route.schemaBodyJson({ text: Schema.String }),
+    Route.json(function* (ctx) {
+      return { label: ctx.label, text: ctx.body.text }
+    }),
+  ),
 )
 ```
 

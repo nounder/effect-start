@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import * as Entity from "../Entity.ts"
-import * as Route from "../Route.ts"
+import type * as Route from "../Route.ts"
 import * as RouteMount from "./RouteMount.ts"
 import * as StreamExtra from "./StreamExtra.ts"
 import type * as Values from "./Values.ts"
@@ -82,39 +82,42 @@ type SseHandlerInput<B, E, R> =
  *   )
  *   ```
  */
-export function sse<D, B, I extends Route.Route.Tuple, E = never, R = never>(
-  handler: SseHandlerInput<NoInfer<D & B & Route.ExtractBindings<I> & { format: "sse" }>, E, R>,
-) {
-  return function (self: Route.RouteSet<D, B, I>) {
-    const sseHandler: Route.Route.Handler<
-      D & B & Route.ExtractBindings<I> & { format: "sse" },
-      Stream.Stream<string, E, R>,
-      E,
-      R
-    > = (ctx, _next) => {
-      const getStream = (): Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R> => {
-        if (typeof handler === "function") {
-          const result = (handler as Function)(ctx, _next)
-          if (StreamExtra.isStream(result)) {
-            return Effect.succeed(result as Stream.Stream<SseEvent, E, R>)
-          }
-          if (Effect.isEffect(result)) {
-            return result as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
-          }
-          return Effect.gen(function* () {
-            return yield* result
-          }) as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
-        }
-        if (StreamExtra.isStream(handler)) {
-          return Effect.succeed(handler as Stream.Stream<SseEvent, E, R>)
-        }
-        if (Effect.isEffect(handler)) {
-          return handler as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
-        }
-        return Effect.succeed(Stream.empty)
+export function sse<E = never, R = never, N = unknown>(
+  handler: SseHandlerInput<Omit<RouteMount.Given<N>, "format"> & { format: "sse" }, E, R>,
+): Route.RouteSet<
+  N,
+  {},
+  {},
+  [Route.Route<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>]
+> {
+  const getStream = (
+    ctx: unknown,
+    next: unknown,
+  ): Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R> => {
+    if (typeof handler === "function") {
+      const result = (handler as Function)(ctx, next)
+      if (StreamExtra.isStream(result)) {
+        return Effect.succeed(result as Stream.Stream<SseEvent, E, R>)
       }
+      if (Effect.isEffect(result)) {
+        return result as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
+      }
+      return Effect.gen(function* () {
+        return yield* result
+      }) as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
+    }
+    if (StreamExtra.isStream(handler)) {
+      return Effect.succeed(handler as Stream.Stream<SseEvent, E, R>)
+    }
+    if (Effect.isEffect(handler)) {
+      return handler as Effect.Effect<Stream.Stream<SseEvent, E, R>, E, R>
+    }
+    return Effect.succeed(Stream.empty)
+  }
 
-      return Effect.map(getStream(), (eventStream) => {
+  return RouteMount.fromHandler<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>(
+    (ctx, next) =>
+      Effect.map(getStream(ctx, next), (eventStream) => {
         const formattedStream = Stream.map(eventStream, formatSseEvent)
         const heartbeat = Stream.repeat(
           Stream.succeed(HEARTBEAT),
@@ -130,23 +133,7 @@ export function sse<D, B, I extends Route.Route.Tuple, E = never, R = never>(
             connection: "keep-alive",
           },
         })
-      })
-    }
-
-    const route = RouteMount.fromHandler<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>(
-      sseHandler as Route.Route.Handler<{ format: "sse" }, Stream.Stream<string, E, R>, E, R>,
-      { format: "sse" },
-    )
-
-    const items: [...I, Route.Route<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>] = [
-      ...Route.items(self),
-      route,
-    ]
-
-    return Route.set<
-      D,
-      B,
-      [...I, Route.Route<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>]
-    >(items, Route.descriptor(self))
-  }
+      }),
+    { format: "sse" },
+  )
 }
