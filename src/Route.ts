@@ -98,13 +98,18 @@ export type RouteSet<
   Gives = {},
   Describes = {},
   Items extends Route.Tuple = [],
-> = RouteSet.Slot<Needs, readonly [Gives, Describes, Items]> & {
-  [RouteItems]: Items
-  [RouteDescribes]: Describes
-  [TypeId]: typeof TypeId
-} & Iterable<Items[number]>
+> = RouteSet.Slot<Needs, readonly [Gives, Describes, Items]> &
+  RouteSet.Data<Describes, Items> & {
+    [TypeId]: typeof TypeId
+  } & Iterable<Items[number]>
 
 export namespace RouteSet {
+  // Named so declaration files can refer to it: they cannot write out its symbol keys.
+  export type Data<Describes, Items extends Route.Tuple> = {
+    [RouteItems]: Items
+    [RouteDescribes]: Describes
+  }
+
   export type Shape = readonly [gives: unknown, describes: unknown, items: Route.Tuple]
 
   // what Route.make and the like read from a set placed in them
