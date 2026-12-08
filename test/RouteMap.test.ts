@@ -43,8 +43,9 @@ test.describe("layer route", () => {
 
   test.it("prepends multiple LayerRoutes to all other routes", () => {
     const tree = RouteMap.make({
-      "*": Route.use(Route.filter({ context: { first: true } })).use(
-        Route.filter({ context: { second: true } }),
+      "*": Route.make(
+        Route.use(Route.filter({ context: { first: true } })),
+        Route.use(Route.filter({ context: { second: true } })),
       ),
       "/users": Route.get(Route.text("users")),
     })
@@ -88,13 +89,16 @@ test.describe(RouteMap.make, () => {
 
   test.it("makes", () => {
     const _routes = RouteMap.make({
-      "/admin": Route.use(
-        Route.filter({
-          context: {
-            isAdmin: true,
-          },
-        }),
-      ).get(Route.text("admin home")),
+      "/admin": Route.make(
+        Route.use(
+          Route.filter({
+            context: {
+              isAdmin: true,
+            },
+          }),
+        ),
+        Route.get(Route.text("admin home")),
+      ),
 
       "/users": Route.get(Route.text("users list")),
     })

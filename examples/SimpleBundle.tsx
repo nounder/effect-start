@@ -29,23 +29,26 @@ const routes = Route.map({
     }),
   ),
   "/": Route.get(Route.redirect("/todos")),
-  "/todos": Route.get(
-    Route.html(function* () {
-      return (
-        <p>
-          <b>h</b>ello
-        </p>
-      )
-    }),
-  ).post(
-    Route.schemaBodyJson({
-      name: Schema.String,
-    }),
-    Route.json(function* () {
-      return {
-        ok: true,
-      }
-    }),
+  "/todos": Route.make(
+    Route.get(
+      Route.html(function* () {
+        return (
+          <p>
+            <b>h</b>ello
+          </p>
+        )
+      }),
+    ),
+    Route.post(
+      Route.schemaBodyJson({
+        name: Schema.String,
+      }),
+      Route.json(function* () {
+        return {
+          ok: true,
+        }
+      }),
+    ),
   ),
 })
 

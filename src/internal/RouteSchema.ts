@@ -11,6 +11,7 @@ import type * as Types from "effect/Types"
 import * as Entity from "../Entity.ts"
 import * as Route from "../Route.ts"
 import * as RouteHook from "./RouteHook.ts"
+import * as RouteMount from "./RouteMount.ts"
 
 type SchemaOrFields = Schema.Constraint | Schema.Struct.Fields
 
@@ -435,7 +436,7 @@ export function schemaError<A, I, R>(
   return function <D, SB, P extends Route.Route.Tuple>(
     self: Route.RouteSet<D, SB, P>,
   ): Route.RouteSet<D, SB, [...P, Route.Route<{}, {}, unknown, never, R>]> {
-    const route = Route.make<{}, {}, unknown, never, R>((_context, next) =>
+    const route = RouteMount.fromHandler<{}, {}, unknown, never, R>((_context, next) =>
       Entity.resolve(next).pipe(
         Effect.catchIf(is, (error) =>
           Effect.map(Effect.orDie(encode(error)), (encoded) => Entity.make(encoded, { status })),
@@ -476,7 +477,7 @@ export function schemaSuccess(schema: SchemaOrFields): unknown {
   const s = toSchema(schema)
   const encode = Schema.encodeUnknownEffect(s)
   return function (self: Route.RouteSet<unknown, unknown, Route.Route.Tuple>) {
-    const route = Route.make((_context: unknown, next: Entity.Entity<unknown>) =>
+    const route = RouteMount.fromHandler((_context: unknown, next: Entity.Entity<unknown>) =>
       Effect.flatMap(Entity.resolve(next), (entity) =>
         Effect.map(encode(entity.body), (encoded) =>
           Entity.make(encoded, {

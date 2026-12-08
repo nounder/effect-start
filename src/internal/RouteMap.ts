@@ -1,7 +1,7 @@
 import type * as HttpRouter from "effect/http/HttpRouter"
 import * as Route from "../Route.ts"
 import * as PathPattern from "./PathPattern.ts"
-import type * as RouteMount from "./RouteMount.ts"
+import * as RouteMount from "./RouteMount.ts"
 
 type MethodRoute = Route.Route.With<{ method: string }>
 
@@ -147,6 +147,6 @@ function* flattenRoutes(
       ...route[Route.RouteDescriptor],
       path,
     }
-    yield Route.make(route.handler, descriptor) as RouteMount.MountedRoute
+    yield RouteMount.fromHandler(route.handler, descriptor) as RouteMount.MountedRoute
   }
 }

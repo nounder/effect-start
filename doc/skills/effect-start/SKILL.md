@@ -51,9 +51,8 @@ const routes = Route.map({
   ),
   "/": Route.get(Route.redirect("/todos")),
   "/todos": {
-    "/": Route
-      // renders all todos
-      .get(
+    "/": Route.make(
+      Route.get(
         Route.html(function* () {
           const todos = yield* Store.allTodos
 
@@ -106,9 +105,9 @@ const routes = Route.map({
             })),
           )
         }),
-      )
+      ),
       // POST form
-      .post(
+      Route.post(
         Route.schemaBodyForm({
           text: Schema.String,
         }),
@@ -123,6 +122,7 @@ const routes = Route.map({
           return Route.redirect("/todos", { status: 303 })
         }),
       ),
+    ),
     "/:id/toggle": Route.post(
       // type-safe parameters and payload
       Route.schemaPathParams({
@@ -191,6 +191,17 @@ export default Start.pack(Route.layer(routes))
 Start.runMain(import.meta)
 ```
 
+Use `Route.describe` as the first argument to `Route.make` to declare a method and custom metadata for a handler. The descriptor fields are available in its context.
+
+```ts
+const health = Route.make(
+  Route.describe({ method: "GET", label: "ready" }),
+  Route.handle(function* (ctx) {
+    return ctx.label
+  }),
+)
+```
+
 ## File-based router
 
 Alternatively, you can provide `FileRouter.layer()` and all routes will be automatically found
@@ -234,41 +245,44 @@ export default Start.pack(
           )
         }),
       ),
-      "/": Route.get(
-        Route.html(function* () {
-          return (
-            <div data-signals={{ draft: "" }}>
-              <ul id="messages"></ul>
-              <form
-                data-on:submit={(e) => {
-                  e.preventDefault()
-                  e.actions.post(location.href, { payload: { text: e.signals.draft } })
-                  e.signals.draft = ""
-                }}
-              >
-                <input
-                  data-bind="draft"
-                  data-init={(e) => e.currentTarget.focus()}
-                />
-                <button data-attr:disabled={(e) => !e.signals.draft.trim()}>Send</button>
-              </form>
-              <small>
-                <span data-text={(e) => e.signals.draft.length} /> characters
-              </small>
-            </div>
-          )
-        }),
-      ).post(
-        Route.schemaBodyJson({ text: Schema.String }),
-        Route.sse((ctx) =>
-          Stream.succeed({
-            event: "datastar-patch-elements",
-            data: [
-              "selector #messages",
-              "mode append",
-              `elements ${Html.text(<li>{ctx.body.text}</li>)}`,
-            ],
+      "/": Route.make(
+        Route.get(
+          Route.html(function* () {
+            return (
+              <div data-signals={{ draft: "" }}>
+                <ul id="messages"></ul>
+                <form
+                  data-on:submit={(e) => {
+                    e.preventDefault()
+                    e.actions.post(location.href, { payload: { text: e.signals.draft } })
+                    e.signals.draft = ""
+                  }}
+                >
+                  <input
+                    data-bind="draft"
+                    data-init={(e) => e.currentTarget.focus()}
+                  />
+                  <button data-attr:disabled={(e) => !e.signals.draft.trim()}>Send</button>
+                </form>
+                <small>
+                  <span data-text={(e) => e.signals.draft.length} /> characters
+                </small>
+              </div>
+            )
           }),
+        ),
+        Route.post(
+          Route.schemaBodyJson({ text: Schema.String }),
+          Route.sse((ctx) =>
+            Stream.succeed({
+              event: "datastar-patch-elements",
+              data: [
+                "selector #messages",
+                "mode append",
+                `elements ${Html.text(<li>{ctx.body.text}</li>)}`,
+              ],
+            }),
+          ),
         ),
       ),
     }),

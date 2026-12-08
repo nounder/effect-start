@@ -31,6 +31,7 @@
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Entity from "../Entity.ts"
+import * as RouteMount from "../internal/RouteMount.ts"
 import * as Route from "../Route.ts"
 
 export class CsrfError extends Data.TaggedError("CsrfError")<{
@@ -94,7 +95,7 @@ export function make(options?: Options) {
   return <D, SB, P extends Route.Route.Tuple>(
     self: Route.RouteSet<D, SB, P>,
   ): Route.RouteSet<D, SB, [...P, Route.Route<{}, {}, unknown, never, Route.Request>]> => {
-    const route = Route.make<{}, {}, unknown, never, Route.Request>((_context, next) =>
+    const route = RouteMount.fromHandler<{}, {}, unknown, never, Route.Request>((_context, next) =>
       Effect.gen(function* () {
         const request = yield* Route.Request
         const method = request.method.toUpperCase()

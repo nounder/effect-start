@@ -31,9 +31,8 @@ const routes = Route.map({
     }),
   ),
   "/": Route.get(Route.redirect("/todos")),
-  "/todos": Route
-    // renders todo lists
-    .get(
+  "/todos": Route.make(
+    Route.get(
       Route.html(function* () {
         const store = yield* Store
         const todos = yield* Ref.get(store.todos)
@@ -95,9 +94,9 @@ const routes = Route.map({
           })),
         )
       }),
-    )
+    ),
     ///
-    .post(
+    Route.post(
       Route.schemaBodyJson({
         text: Schema.String,
       }),
@@ -108,6 +107,7 @@ const routes = Route.map({
         return newTodo
       }),
     ),
+  ),
   "/todos/:id/toggle": Route.post(
     Route.schemaPathParams({
       id: Schema.String,

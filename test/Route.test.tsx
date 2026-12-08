@@ -286,7 +286,7 @@ test.describe(Route.redirect, () => {
 
   test.it("composes under a wildcard format layout", () =>
     Effect.gen(function* () {
-      const routes = Route.use(Route.html(<div />)).get(Route.redirect("/time"))
+      const routes = Route.make(Route.use(Route.html(<div />)), Route.get(Route.redirect("/time")))
       const handler = RouteHttp.toWebHandler(routes)
       const client = TestHttpClient.fromHandler(handler)
 
@@ -347,10 +347,13 @@ test.describe(Route.lazy, () => {
     Effect.gen(function* () {
       const lazyRoutes = Route.lazy(() =>
         Promise.resolve({
-          default: Route.use(Route.filter({ context: { injected: true } })).get(
-            Route.json(function* (ctx) {
-              return { value: ctx.injected }
-            }),
+          default: Route.make(
+            Route.use(Route.filter({ context: { injected: true } })),
+            Route.get(
+              Route.json(function* (ctx) {
+                return { value: ctx.injected }
+              }),
+            ),
           ),
         }),
       )
@@ -513,35 +516,21 @@ test.describe("Route generator handler must not allow returning an Effect", () =
   })
 })
 
-test.describe("Route.use is not available after method-specific builders", () => {
-  test.it("use() after get() is a type error", () => {
-    const result = Route.get(Route.html("hello"))
-    // @ts-expect-error - use() should not be available after get()
-    result.use
+test.describe("Route.make middleware ordering", () => {
+  test.it("requires middleware before method-specific routes", () => {
+    const route = Route.get(Route.html("hello"))
+    const middleware = Route.use(Route.handle((_ctx, next) => next))
+
+    // @ts-expect-error - wildcard middleware must come first
+    Route.make(route, middleware)
   })
 
-  test.it("use() after post() is a type error", () => {
-    const result = Route.post(Route.handle("hello"))
-    // @ts-expect-error - use() should not be available after post()
-    result.use
-  })
+  test.it("checks middleware order across composed route sets", () => {
+    const route = Route.make(Route.get(Route.html("hello")), Route.post(Route.handle("ok")))
+    const middleware = Route.use(Route.handle((_ctx, next) => next))
 
-  test.it("use() after get().post() is a type error", () => {
-    const result = Route.get(Route.html("hello")).post(Route.handle("ok"))
-    // @ts-expect-error - use() should not be available after post()
-    result.use
-  })
-
-  test.it("use() after use() is allowed", () => {
-    const result = Route.use(Route.handle((_ctx, next) => next))
-
-    test.expect(result.use).toBeDefined()
-  })
-
-  test.it("get() after use() is allowed", () => {
-    const result = Route.use(Route.handle((_ctx, next) => next)).get(Route.html("hello"))
-
-    test.expect(result).toBeDefined()
+    // @ts-expect-error - wildcard middleware must come first
+    Route.make(route, middleware)
   })
 })
 

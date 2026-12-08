@@ -27,7 +27,8 @@
  *   }),
  *   ),
  *   "/": Route.get(Route.redirect("/todos")),
- *   "/todos": Route.get(
+ *   "/todos": Route.make(
+ *   Route.get(
  *   Route.html(function* () {
  *   const todos = yield* sql`select * from todos`
  *
@@ -39,7 +40,8 @@
  *   </ul>
  *   )
  *   }),
- *   ).post(
+ *   ),
+ *   Route.post(
  *   // require a json payload
  *   Route.schemaBodyJson({
  *   text: Schema.String,
@@ -49,6 +51,7 @@
  *   yield* sql`insert into todos ${ctx.body}`
  *   }),
  *   ),
+ *   ),
  *   })
  *
  *   // later, provide routes manually or use FileRouter for file-based router.
@@ -57,10 +60,8 @@
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Pipeable from "effect/Pipeable"
 import * as Predicate from "effect/Predicate"
 import type * as Types from "effect/Types"
 import * as Development from "./Development.ts"
@@ -68,15 +69,15 @@ import * as Entity from "./Entity.ts"
 import * as Html from "./Html.ts"
 import * as RouteBody from "./internal/RouteBody.ts"
 import * as RouteMap from "./internal/RouteMap.ts"
+import * as RouteMount from "./internal/RouteMount.ts"
 import type * as Values from "./internal/Values.ts"
 import type { JSX } from "./jsx.ts"
 
 export const RouteItems: unique symbol = Symbol()
 export const RouteDescriptor: unique symbol = Symbol()
+
 // only for structural type matching
 declare const RouteBindings: unique symbol
-
-const RouteTypeId = "~effect-start/Route" as const
 
 interface Variance<A, E, R> {
   readonly _A: Types.Covariant<A>
@@ -84,18 +85,11 @@ interface Variance<A, E, R> {
   readonly _R: Types.Covariant<R>
 }
 
-const routeVariance: Variance<never, never, never> = {
-  _A: Function.identity,
-  _E: Function.identity,
-  _R: Function.identity,
-}
-
 export const TypeId = "~effect-start/RouteSet" as const
 
 export type RouteSet<D = {}, B = {}, M extends Route.Tuple = []> = RouteSet.Data<D, B, M> & {
   [TypeId]: typeof TypeId
-} & Pipeable.Pipeable &
-  Iterable<M[number]>
+} & Iterable<M[number]>
 
 export namespace RouteSet {
   export type Data<D = {}, B = {}, M extends Route.Tuple = []> = {
@@ -104,10 +98,9 @@ export namespace RouteSet {
     [RouteBindings]: B
   }
 
-  export type Proto = Pipeable.Pipeable &
-    Iterable<Route<unknown, unknown, unknown, unknown, unknown>> & {
-      [TypeId]: typeof TypeId
-    }
+  export type Proto = Iterable<Route<unknown, unknown, unknown, unknown, unknown>> & {
+    [TypeId]: typeof TypeId
+  }
 
   export type Any = RouteSet<{}, {}, Route.Tuple>
 
@@ -125,7 +118,7 @@ export interface Route<
   out E = never,
   out R = never,
 > extends RouteSet<D, B, [Route<D, B, A, E, R>]> {
-  readonly [RouteTypeId]: Variance<A, E, R>
+  readonly [RouteMount.RouteTypeId]: Variance<A, E, R>
   readonly handler: Route.Handler<unknown, unknown, unknown, unknown>
 }
 
@@ -196,7 +189,7 @@ export function redirect<D, B, I extends Route.Tuple>(
   url: string | URL,
   options?: { status?: 301 | 302 | 303 | 307 | 308 },
 ): (self: RouteSet<D, B, I>) => RouteSet<D, B, [...I, Route<{}, {}, "", never, never>]> {
-  const route = make<{}, {}, "">(
+  const route = RouteMount.fromHandler<{}, {}, "">(
     () =>
       Effect.succeed(
         Entity.make("", {
@@ -216,7 +209,7 @@ export function redirect<D, B, I extends Route.Tuple>(
 export { filter } from "./internal/RouteHook.ts"
 export { link } from "./internal/RouteLink.ts"
 export { make as map } from "./internal/RouteMap.ts"
-export { del, get, head, options, patch, post, put, use } from "./internal/RouteMount.ts"
+export { del, get, head, make, options, patch, post, put, use } from "./internal/RouteMount.ts"
 export {
   schemaBodyForm,
   schemaBodyJson,
@@ -260,7 +253,7 @@ export function layerMerge<const Input extends RouteMap.RouteMapInput>(
 
 /** Continues the route chain in development and returns 404 otherwise. */
 export function devOnly<D, B, I extends Route.Tuple>(self: RouteSet<D, B, I>) {
-  const route: Route<{ dev: true }, { dev: true }, unknown, never, never> = make<
+  const route: Route<{ dev: true }, { dev: true }, unknown, never, never> = RouteMount.fromHandler<
     { dev: true },
     { dev: true },
     unknown,
@@ -301,9 +294,6 @@ export function lazy<T extends RouteSet.Any>(
 
 const Proto: RouteSet.Proto = {
   [TypeId]: TypeId,
-  pipe() {
-    return Pipeable.pipeArguments(this, arguments)
-  },
   *[Symbol.iterator](this: RouteSet.Any) {
     yield* items(this)
   },
@@ -327,27 +317,10 @@ export function set<D = {}, B = {}, I extends Route.Tuple = []>(
   }) as RouteSet<D, B, I>
 }
 
-export function make<D, B, A, E = never, R = never>(
-  handler: Route.Handler<B & D, A, E, R>,
-  descriptor?: D,
-): Route<D, B, A, E, R> {
-  const items: Array<Route<D, B, A, E, R>> = []
-  const route: Route<D, B, A, E, R> = Object.assign(Object.create(Proto), {
-    [RouteTypeId]: routeVariance,
-    [RouteItems]: items,
-    [RouteDescriptor]: descriptor,
-    handler,
-  })
-
-  items.push(route)
-
-  return route
-}
-
 export const empty = set()
 
-export function describe<D extends {} = {}>(descriptor: D) {
-  return set([], descriptor)
+export function describe<const D extends {}>(descriptor: D) {
+  return set<D>([], descriptor)
 }
 
 export function items<T extends RouteSet.Data<unknown, unknown, Route.Tuple>>(

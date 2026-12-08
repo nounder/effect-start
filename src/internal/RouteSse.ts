@@ -4,6 +4,7 @@ import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import * as Entity from "../Entity.ts"
 import * as Route from "../Route.ts"
+import * as RouteMount from "./RouteMount.ts"
 import * as StreamExtra from "./StreamExtra.ts"
 import type * as Values from "./Values.ts"
 
@@ -132,7 +133,7 @@ export function sse<D, B, I extends Route.Route.Tuple, E = never, R = never>(
       })
     }
 
-    const route = Route.make<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>(
+    const route = RouteMount.fromHandler<{ format: "sse" }, {}, Stream.Stream<string, E, R>, E, R>(
       sseHandler as Route.Route.Handler<{ format: "sse" }, Stream.Stream<string, E, R>, E, R>,
       { format: "sse" },
     )

@@ -1,5 +1,4 @@
 import * as test from "bun:test"
-import type * as RouteMount from "effect-start/internal/RouteMount"
 import * as Route from "effect-start/Route"
 import * as Effect from "effect/Effect"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -47,20 +46,23 @@ test.it("uses GET method", async () => {
 })
 
 test.it("uses GET & POST method", async () => {
-  const route = Route.get(
-    Route.text((r) => {
-      test.expectTypeOf(r.method).toEqualTypeOf<"GET">()
-      test.expectTypeOf(r.format).toEqualTypeOf<"text">()
+  const route = Route.make(
+    Route.get(
+      Route.text((r) => {
+        test.expectTypeOf(r.method).toEqualTypeOf<"GET">()
+        test.expectTypeOf(r.format).toEqualTypeOf<"text">()
 
-      return Effect.succeed("get")
-    }),
-  ).post(
-    Route.text((r) => {
-      test.expectTypeOf(r.method).toEqualTypeOf<"POST">()
-      test.expectTypeOf(r.format).toEqualTypeOf<"text">()
+        return Effect.succeed("get")
+      }),
+    ),
+    Route.post(
+      Route.text((r) => {
+        test.expectTypeOf(r.method).toEqualTypeOf<"POST">()
+        test.expectTypeOf(r.format).toEqualTypeOf<"text">()
 
-      return Effect.succeed("post")
-    }),
+        return Effect.succeed("post")
+      }),
+    ),
   )
 
   test.expect(Route.items(route)).toHaveLength(2)
@@ -90,20 +92,23 @@ test.it("uses GET & POST method", async () => {
   >()
 })
 
-test.it("chains GET then POST with schemaBodyUrlParams", () => {
-  const route = Route.get(
-    Route.html(function* () {
-      return "<form />"
-    }),
-  ).post(
-    Route.schemaBodyUrlParams({
-      email: Schema.String,
-    }),
-    Route.handle(function* (ctx) {
-      test.expectTypeOf(ctx.body).toMatchObjectType<{ email: string }>()
+test.it("composes GET and POST with schemaBodyUrlParams", () => {
+  const route = Route.make(
+    Route.get(
+      Route.html(function* () {
+        return "<form />"
+      }),
+    ),
+    Route.post(
+      Route.schemaBodyUrlParams({
+        email: Schema.String,
+      }),
+      Route.handle(function* (ctx) {
+        test.expectTypeOf(ctx.body).toMatchObjectType<{ email: string }>()
 
-      return Route.redirect("/done")
-    }),
+        return Route.redirect("/done")
+      }),
+    ),
   )
 
   test.expect(Route.items(route)).toHaveLength(3)
@@ -111,14 +116,15 @@ test.it("chains GET then POST with schemaBodyUrlParams", () => {
 
 test.describe("use", () => {
   test.it(`infers context`, () => {
-    const routes = Route.use(
-      Route.filter({
-        context: {
-          answer: 42,
-        },
-      }),
-    )
-      .use(
+    const routes = Route.make(
+      Route.use(
+        Route.filter({
+          context: {
+            answer: 42,
+          },
+        }),
+      ),
+      Route.use(
         Route.filter((ctx) => {
           test.expectTypeOf(ctx).toMatchObjectType<{
             answer: number
@@ -130,8 +136,8 @@ test.describe("use", () => {
             },
           }
         }),
-      )
-      .get(
+      ),
+      Route.get(
         Route.filter({
           context: {
             getter: true,
@@ -148,8 +154,8 @@ test.describe("use", () => {
 
           return `The answer is ${ctx.answer}`
         }),
-      )
-      .post(
+      ),
+      Route.post(
         Route.json(function* (ctx) {
           test.expectTypeOf(ctx).not.toHaveProperty("getter")
 
@@ -165,7 +171,8 @@ test.describe("use", () => {
             answer: ctx.answer,
           }
         }),
-      )
+      ),
+    )
 
     type Items = Route.RouteSet.Items<typeof routes>
 
@@ -233,39 +240,43 @@ test.describe("use", () => {
   })
 })
 
-test.it("Builder extends RouteSet", () => {
-  const builder = Route.use(
-    Route.filter({
-      context: { answer: 42 },
-    }),
-  ).get(Route.text("Hello"))
+test.it("Route.make returns an iterable RouteSet", () => {
+  const routes = Route.make(
+    Route.use(
+      Route.filter({
+        context: { answer: 42 },
+      }),
+    ),
+    Route.get(Route.text("Hello")),
+  )
 
-  test.expectTypeOf(builder).toExtend<Route.RouteSet.Any>()
+  test.expectTypeOf(routes).toExtend<Route.RouteSet.Any>()
 
-  test.expectTypeOf(builder).toExtend<Route.RouteSet<unknown, unknown, Route.Route.Tuple>>()
+  test.expectTypeOf(routes).toExtend<Route.RouteSet<unknown, unknown, Route.Route.Tuple>>()
 
-  // Verify it has the TypeId
-  test.expect(builder[Route.TypeId]).toBe(Route.TypeId)
+  test.expect(routes[Route.TypeId]).toBe(Route.TypeId)
 
-  // Verify it's iterable (from RouteSet.Proto)
-  test.expect(Symbol.iterator in builder).toBe(true)
+  test.expect([...routes]).toEqual(Route.items(routes))
+  test.expect("pipe" in routes).toBe(false)
+  test.expectTypeOf(routes).not.toHaveProperty("pipe")
 })
 
 test.it("schemaHeaders flattens method into route descriptor", () => {
-  const routes = Route.use(
-    Route.schemaHeaders({
-      hello: Schema.String,
-    }),
-  )
-    .get(
+  const routes = Route.make(
+    Route.use(
+      Route.schemaHeaders({
+        hello: Schema.String,
+      }),
+    ),
+    Route.get(
       Route.schemaHeaders({
         "x-custom-header": Schema.String,
       }),
       Route.html(function* (_ctx) {
         return `<h1>Hello, world!</h1>`
       }),
-    )
-    .post(
+    ),
+    Route.post(
       Route.filter({
         context: {
           postOnly: "yo",
@@ -274,12 +285,10 @@ test.it("schemaHeaders flattens method into route descriptor", () => {
       Route.text(function* (_ctx) {
         return "hello"
       }),
-    )
+    ),
+  )
 
   type Items = Route.RouteSet.Items<typeof routes>
-
-  // Assert routes is a Builder with specific descriptor
-  test.expectTypeOf(routes).toExtend<RouteMount.RouteMount.Builder<{}, Items>>()
 
   test.expect(Route.items(routes)).toHaveLength(5)
 

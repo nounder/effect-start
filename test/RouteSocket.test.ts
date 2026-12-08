@@ -596,7 +596,10 @@ test.describe("Route.ws", () => {
             yield* consume(ctx.socket, (data) => write(data))
           })
         const routes = Route.map({
-          "/ws": method === "get" ? middleware.get(Route.ws(echo)) : middleware.use(Route.ws(echo)),
+          "/ws":
+            method === "get"
+              ? Route.make(middleware, Route.get(Route.ws(echo)))
+              : Route.make(middleware, Route.use(Route.ws(echo))),
         })
 
         yield* Effect.gen(function* () {
@@ -657,18 +660,21 @@ test.describe("Route.ws", () => {
   test.test("runs wildcard middleware on the upgrade chain", () => {
     let middlewareRan = false
     const routes = Route.map({
-      "/ws": Route.use(
-        Route.handle((_ctx, next) =>
-          Effect.gen(function* () {
-            middlewareRan = true
-            return yield* next
+      "/ws": Route.make(
+        Route.use(
+          Route.handle((_ctx, next) =>
+            Effect.gen(function* () {
+              middlewareRan = true
+              return yield* next
+            }),
+          ),
+        ),
+        Route.get(
+          Route.ws(function* (ctx) {
+            const write = (yield* ctx.socket.writer).write
+            yield* consume(ctx.socket, (data) => write(data))
           }),
         ),
-      ).get(
-        Route.ws(function* (ctx) {
-          const write = (yield* ctx.socket.writer).write
-          yield* consume(ctx.socket, (data) => write(data))
-        }),
       ),
     })
 
@@ -688,7 +694,10 @@ test.describe("Route.ws", () => {
 
   test.test("an upgrade to a path with only non-socket routes still returns 426", () => {
     const routes = Route.map({
-      "/page": Route.use(Route.handle((_ctx, next) => next)).get(Route.text("hello")),
+      "/page": Route.make(
+        Route.use(Route.handle((_ctx, next) => next)),
+        Route.get(Route.text("hello")),
+      ),
     })
 
     return Effect.gen(function* () {

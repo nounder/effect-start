@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import type * as Entity from "../Entity.ts"
 import * as Route from "../Route.ts"
+import * as RouteMount from "./RouteMount.ts"
 
 type FilterResult<BOut, E, R> = { context: BOut } | Effect.Effect<{ context: BOut }, E, R>
 
@@ -26,7 +27,7 @@ export function filter<
   return function (
     self: Route.RouteSet<D, SB, P>,
   ): Route.RouteSet<D, SB, [...P, Route.Route<{}, BOut, unknown, E, R>]> {
-    const route = Route.make<{}, BOut, unknown, E, R>(
+    const route = RouteMount.fromHandler<{}, BOut, unknown, E, R>(
       (context: BOut, next: Entity.Entity<unknown, never>) =>
         Effect.gen(function* () {
           const filterResult = yield* normalized(context as unknown as BIn)

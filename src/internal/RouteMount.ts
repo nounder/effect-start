@@ -4,12 +4,28 @@ import * as Route from "../Route.ts"
 import type * as Http from "./Http.ts"
 import type * as PathPattern from "./PathPattern.ts"
 import type * as RouteBody from "./RouteBody.ts"
-// eslint-disable-next-line import/no-self-import
-import type * as Self_ from "./RouteMount.ts"
 
-const RouteSetTypeId = "~effect-start/RouteSet" as const
+export const RouteTypeId = "~effect-start/Route" as const
 
-export type Self = Route.RouteSet.Any | typeof Self_
+const routeVariance = {
+  _A: Function.identity,
+  _E: Function.identity,
+  _R: Function.identity,
+}
+
+export function fromHandler<D, B, A, E = never, R = never>(
+  handler: Route.Route.Handler<B & D, A, E, R>,
+  descriptor?: D,
+): Route.Route<D, B, A, E, R> {
+  const route = Object.assign(Route.set<D, B, [Route.Route<D, B, A, E, R>]>(), {
+    [RouteTypeId]: routeVariance,
+    [Route.RouteDescriptor]: descriptor,
+    handler,
+  }) as Route.Route<D, B, A, E, R>
+
+  Route.items(route).push(route)
+  return route
+}
 
 export const use = makeMethodDescriber("*")
 export const get = makeMethodDescriber("GET")
@@ -20,50 +36,176 @@ export const patch = makeMethodDescriber("PATCH")
 export const head = makeMethodDescriber("HEAD")
 export const options = makeMethodDescriber("OPTIONS")
 
-const Proto = Object.assign(Object.create(null), {
-  [RouteSetTypeId]: RouteSetTypeId,
-  *[Symbol.iterator](this: Route.RouteSet.Any) {
-    yield* Route.items(this)
-  },
-  use,
-  get,
-  post,
-  put,
-  del,
-  patch,
-  head,
-  options,
-})
+/**
+ * Builds a route set from mounted routes or from a descriptor followed by route operations. Place
+ * wildcard middleware before method-specific routes.
+ */
+export function make(): Route.RouteSet
+export function make<A extends RouteTuple>(a: Stage<{}, A>): Route.RouteSet<{}, {}, A>
+export function make<A extends RouteTuple, B extends RouteTuple>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+): Route.RouteSet<{}, {}, [...A, ...B]>
+export function make<A extends RouteTuple, B extends RouteTuple, C extends RouteTuple>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+  E extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+  e: Next<[...A, ...B, ...C, ...D], E>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+  E extends RouteTuple,
+  F extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+  e: Next<[...A, ...B, ...C, ...D], E>,
+  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+  E extends RouteTuple,
+  F extends RouteTuple,
+  G extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+  e: Next<[...A, ...B, ...C, ...D], E>,
+  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
+  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+  E extends RouteTuple,
+  F extends RouteTuple,
+  G extends RouteTuple,
+  H extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+  e: Next<[...A, ...B, ...C, ...D], E>,
+  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
+  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
+  h: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G], H>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H]>
+export function make<
+  A extends RouteTuple,
+  B extends RouteTuple,
+  C extends RouteTuple,
+  D extends RouteTuple,
+  E extends RouteTuple,
+  F extends RouteTuple,
+  G extends RouteTuple,
+  H extends RouteTuple,
+  I extends RouteTuple,
+>(
+  a: Stage<{}, A>,
+  b: Next<A, B>,
+  c: Next<[...A, ...B], C>,
+  d: Next<[...A, ...B, ...C], D>,
+  e: Next<[...A, ...B, ...C, ...D], E>,
+  f: Next<[...A, ...B, ...C, ...D, ...E], F>,
+  g: Next<[...A, ...B, ...C, ...D, ...E, ...F], G>,
+  h: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G], H>,
+  i: Next<[...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H], I>,
+): Route.RouteSet<{}, {}, [...A, ...B, ...C, ...D, ...E, ...F, ...G, ...H, ...I]>
+export function make<
+  Descriptor extends {},
+  A extends AnySet,
+  B extends AnySet = A,
+  C extends AnySet = B,
+  D extends AnySet = C,
+  E extends AnySet = D,
+  F extends AnySet = E,
+  G extends AnySet = F,
+  H extends AnySet = G,
+  I extends AnySet = H,
+>(
+  description: Route.RouteSet<Descriptor>,
+  ab: (a: Route.RouteSet<NoInfer<Descriptor>>) => A,
+  bc?: (b: A) => B,
+  cd?: (c: B) => C,
+  de?: (d: C) => D,
+  ef?: (e: D) => E,
+  fg?: (f: E) => F,
+  gh?: (g: F) => G,
+  hi?: (h: G) => H,
+  ij?: (i: H) => I,
+): Route.RouteSet<
+  Route.RouteSet.Descriptor<I>,
+  {},
+  DescribeItems<Route.RouteSet.Descriptor<I>, Route.RouteSet.Items<I>>
+>
+export function make(...parts: Array<unknown>): AnySet {
+  const description = parts[0]
+  if (Route.isRouteSet(description) && typeof parts[1] === "function") {
+    const result = parts.slice(1).reduce<AnySet>((self, operation) => {
+      if (operation === undefined) return self
+      if (typeof operation !== "function") throw new TypeError("Expected a route operation")
+      return operation(self)
+    }, description)
+    const descriptor = Route.descriptor(result) as object
+    return Route.set(describeItems(result, descriptor), descriptor)
+  }
 
-function make<D = {}, I extends Route.Route.Tuple = []>(items: I): RouteMount.Builder<D, I> {
-  return Object.assign(Object.create(Proto), {
-    [Route.RouteItems]: items,
-    [Route.RouteDescriptor]: {},
-  })
+  return Route.set(
+    parts.flatMap((part) => {
+      if (!Route.isRouteSet(part)) throw new TypeError("Expected a route set")
+      return Route.items(part)
+    }),
+  )
 }
 
-function makeMethodDescriber<M extends RouteMount.Method>(method: M): RouteMount.Describer<M> {
-  function describeMethod(
-    this: Self,
-    ...fs: Array<(self: Route.RouteSet.Any) => Route.RouteSet.Any>
-  ): Route.RouteSet.Any {
-    const baseItems = Route.isRouteSet(this) ? Route.items(this) : ([] as const)
-
-    const methodSet = Route.set<{ method: M }, []>([], { method })
-    const f = Function.flow(...(fs as [(_: Route.RouteSet.Any) => Route.RouteSet.Any]))
-    const result = f(methodSet)
-    const resultItems = Route.items(result)
-
-    // Items are already flat (only Routes), merge method into each descriptor
-    const flattenedItems = resultItems.map((item) => {
-      const itemDescriptor = Route.descriptor(item)
-      const newDescriptor = { method, ...(itemDescriptor as object) }
-      return Route.make((item as Route.Route).handler, newDescriptor)
-    })
-
-    return make([...baseItems, ...flattenedItems])
+function makeMethodDescriber<M extends RouteMount.Method>(method: M): Describer<M> {
+  function describeMethod(...fs: Array<(self: AnySet) => AnySet>): Route.RouteSet.Any {
+    const result = fs.reduce<AnySet>((self, f) => f(self), Route.set([], { method }))
+    return Route.set(describeItems(result, { method }))
   }
-  return describeMethod as RouteMount.Describer<M>
+  return describeMethod as Describer<M>
+}
+
+function describeItems(routes: AnySet, descriptor: object): RouteTuple {
+  return Route.items(routes).map((item) =>
+    fromHandler(item.handler, { ...descriptor, ...(Route.descriptor(item) as object) }),
+  )
 }
 
 export type MountedRoute = Route.Route<
@@ -80,196 +222,171 @@ export type MountedRoute = Route.Route<
 
 export namespace RouteMount {
   export type Method = "*" | Http.Method
+}
 
-  export type MountSet = Route.RouteSet<{ method: Method }, {}, Route.Route.Tuple>
+type RouteTuple = Route.Route.Tuple
 
-  export type Builder<D = {}, I extends Route.Route.Tuple = []> = Route.RouteSet<D, {}, I> &
-    (HasMethod<I> extends true ? {} : { use: Describer<"*"> }) & {
-      get: Describer<"GET">
-      post: Describer<"POST">
-      put: Describer<"PUT">
-      del: Describer<"DELETE">
-      patch: Describer<"PATCH">
-      head: Describer<"HEAD">
-      options: Describer<"OPTIONS">
-    }
+type EmptySet<M extends RouteMount.Method, B> = Route.RouteSet<{ method: M }, B, []>
 
-  type HasMethod<I extends Route.Route.Tuple> = I extends [
-    infer Head,
-    ...infer Tail extends Route.Route.Tuple,
-  ]
-    ? Head extends Route.Route<{ method: infer M }, unknown, unknown, unknown, unknown>
-      ? M extends Http.Method
-        ? true
-        : HasMethod<Tail>
-      : HasMethod<Tail>
-    : false
+// Carries the preceding middleware bindings into each method handler through contextual typing.
+declare const MountBindings: unique symbol
 
-  export type EmptySet<M extends Method, B = {}> = Route.RouteSet<{ method: M }, B, []>
+export interface Stage<B, I extends RouteTuple> extends Route.RouteSet<{}, {}, I> {
+  readonly [MountBindings]?: (bindings: B) => void
+}
 
-  export type Items<S> = S extends Builder<unknown, infer I> ? I : []
+type Next<P extends RouteTuple, I extends RouteTuple> = Stage<
+  Types.Simplify<WildcardBindings<P>>,
+  I
+> &
+  (Extract<P[number], Route.Route.With<{ method: Http.Method }>> extends never
+    ? unknown
+    : Route.RouteSet<{}, {}, Array<Route.Route.With<{ method: Http.Method }>>>)
 
-  export type BuilderBindings<S> =
-    S extends Builder<unknown, infer I> ? Types.Simplify<WildcardBindings<I>> : {}
+type WildcardBindingsItem<T> =
+  T extends Route.Route<{ method: "*" }, infer B, unknown, unknown, unknown> ? B : {}
 
-  type WildcardBindingsItem<T> =
-    T extends Route.Route<{ method: "*" }, infer B, unknown, unknown, unknown> ? B : {}
+type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (
+  k: infer I,
+) => void
+  ? I
+  : never
 
-  type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (
-    k: infer I,
-  ) => void
-    ? I
+type WildcardBindings<I extends RouteTuple> = UnionToIntersection<
+  {
+    [K in keyof I]: WildcardBindingsItem<I[K]>
+  }[number]
+>
+
+type DescribeItems<D, I extends RouteTuple> = {
+  [K in keyof I]: I[K] extends Route.Route<infer RD, infer B, infer A, infer E, infer R>
+    ? Route.Route<Types.Simplify<Omit<D, keyof RD> & RD> & {}, B, A, E, R>
     : never
+}
 
-  export type WildcardBindings<I extends Route.Route.Tuple> = UnionToIntersection<
-    {
-      [K in keyof I]: WildcardBindingsItem<I[K]>
-    }[number]
-  >
+type AnySet = Route.RouteSet<unknown, unknown, RouteTuple>
 
-  export type FlattenItems<M extends Method, I extends Route.Route.Tuple> = I extends [
-    Route.Route<infer D, infer RB, infer A, infer E, infer R>,
-    ...infer Tail extends Route.Route.Tuple,
-  ]
-    ? [Route.Route<Types.Simplify<{ method: M } & D> & {}, RB, A, E, R>, ...FlattenItems<M, Tail>]
-    : []
+interface Describer<M extends RouteMount.Method> {
+  <A extends AnySet, Bindings extends {} = {}>(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<A>>>
 
-  export interface Describer<M extends Method> {
-    <S extends Self, A extends Route.RouteSet.Any>(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<A>>]>
+  <A extends AnySet, B extends AnySet, Bindings extends {} = {}>(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<B>>>
 
-    <S extends Self, A extends Route.RouteSet.Any, B extends Route.RouteSet.Any>(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<B>>]>
+  <A extends AnySet, B extends AnySet, C extends AnySet, Bindings extends {} = {}>(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<C>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<C>>]>
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<D>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<D>>]>
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    E extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+    ef: (e: D) => E,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<E>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-      E extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-      ef: (e: D) => E,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<E>>]>
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    E extends AnySet,
+    F extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+    ef: (e: D) => E,
+    fg: (f: E) => F,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<F>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-      E extends Route.RouteSet.Any,
-      F extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-      ef: (e: D) => E,
-      fg: (f: E) => F,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<F>>]>
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    E extends AnySet,
+    F extends AnySet,
+    G extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+    ef: (e: D) => E,
+    fg: (f: E) => F,
+    gh: (g: F) => G,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<G>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-      E extends Route.RouteSet.Any,
-      F extends Route.RouteSet.Any,
-      G extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-      ef: (e: D) => E,
-      fg: (f: E) => F,
-      gh: (g: F) => G,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<G>>]>
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    E extends AnySet,
+    F extends AnySet,
+    G extends AnySet,
+    H extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+    ef: (e: D) => E,
+    fg: (f: E) => F,
+    gh: (g: F) => G,
+    hi: (h: G) => H,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<H>>>
 
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-      E extends Route.RouteSet.Any,
-      F extends Route.RouteSet.Any,
-      G extends Route.RouteSet.Any,
-      H extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-      ef: (e: D) => E,
-      fg: (f: E) => F,
-      gh: (g: F) => G,
-      hi: (h: G) => H,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<H>>]>
-
-    <
-      S extends Self,
-      A extends Route.RouteSet.Any,
-      B extends Route.RouteSet.Any,
-      C extends Route.RouteSet.Any,
-      D extends Route.RouteSet.Any,
-      E extends Route.RouteSet.Any,
-      F extends Route.RouteSet.Any,
-      G extends Route.RouteSet.Any,
-      H extends Route.RouteSet.Any,
-      I extends Route.RouteSet.Any,
-    >(
-      this: S,
-      ab: (a: EmptySet<M, BuilderBindings<S>>) => A,
-      bc: (b: A) => B,
-      cd: (c: B) => C,
-      de: (d: C) => D,
-      ef: (e: D) => E,
-      fg: (f: E) => F,
-      gh: (g: F) => G,
-      hi: (h: G) => H,
-      ij: (i: H) => I,
-    ): Builder<{}, [...Items<S>, ...FlattenItems<M, Route.RouteSet.Items<I>>]>
-  }
+  <
+    A extends AnySet,
+    B extends AnySet,
+    C extends AnySet,
+    D extends AnySet,
+    E extends AnySet,
+    F extends AnySet,
+    G extends AnySet,
+    H extends AnySet,
+    I extends AnySet,
+    Bindings extends {} = {},
+  >(
+    ab: (a: EmptySet<M, NoInfer<Bindings>>) => A,
+    bc: (b: A) => B,
+    cd: (c: B) => C,
+    de: (d: C) => D,
+    ef: (e: D) => E,
+    fg: (f: E) => F,
+    gh: (g: F) => G,
+    hi: (h: G) => H,
+    ij: (i: H) => I,
+  ): Stage<Bindings, DescribeItems<{ method: M }, Route.RouteSet.Items<I>>>
 }

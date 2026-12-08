@@ -8,7 +8,9 @@ import * as TestHttpClient from "../internal/TestHttpClient.ts"
 
 function makeHandler(options?: CsrfProtection.Options) {
   return TestHttpClient.fromHandler(
-    RouteHttp.toWebHandler(Route.use(CsrfProtection.make(options)).post(Route.json({ ok: true }))),
+    RouteHttp.toWebHandler(
+      Route.make(Route.use(CsrfProtection.make(options)), Route.post(Route.json({ ok: true }))),
+    ),
   )
 }
 

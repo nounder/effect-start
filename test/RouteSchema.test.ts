@@ -26,29 +26,32 @@ const multipartContext = Effect.runSync(
 test.describe("Effect HTTP interoperability", () => {
   test.it("shares request services and core schema decoders across middleware and handlers", () =>
     Effect.gen(function* () {
-      const routes = Route.use(
-        Route.filter(
-          Effect.gen(function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest
+      const routes = Route.make(
+        Route.use(
+          Route.filter(
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
 
-            test.expect(request.source).toBe(yield* Route.Request)
+              test.expect(request.source).toBe(yield* Route.Request)
 
-            const searchParams = yield* HttpServerRequest.schemaSearchParams(
-              Schema.Struct({
-                tag: Schema.Array(Schema.String),
-              }),
-            )
-            return { context: { request, coreSearchParams: searchParams } }
+              const searchParams = yield* HttpServerRequest.schemaSearchParams(
+                Schema.Struct({
+                  tag: Schema.Array(Schema.String),
+                }),
+              )
+              return { context: { request, coreSearchParams: searchParams } }
+            }),
+          ),
+        ),
+        Route.get(
+          Route.schemaSearchParams({ tag: Schema.Array(Schema.String) }),
+          Route.json(function* (ctx) {
+            test.expect(yield* HttpServerRequest.HttpServerRequest).toBe(ctx.request)
+            test.expect(ctx.searchParams).toEqual(ctx.coreSearchParams)
+
+            return { tag: [...ctx.searchParams.tag] }
           }),
         ),
-      ).get(
-        Route.schemaSearchParams({ tag: Schema.Array(Schema.String) }),
-        Route.json(function* (ctx) {
-          test.expect(yield* HttpServerRequest.HttpServerRequest).toBe(ctx.request)
-          test.expect(ctx.searchParams).toEqual(ctx.coreSearchParams)
-
-          return { tag: [...ctx.searchParams.tag] }
-        }),
       )
       const _layer = Route.layer({ "/": routes })
 
@@ -70,32 +73,35 @@ test.describe("Effect HTTP interoperability", () => {
   test.it("decodes modified headers and uses the matched path parameters", () =>
     Effect.gen(function* () {
       const routes = Route.map({
-        "/users/:id": Route.use(
-          Route.json(function* (_, next) {
-            const request = yield* HttpServerRequest.HttpServerRequest
-            return yield* next.pipe(
-              Effect.provideService(
-                HttpServerRequest.HttpServerRequest,
-                request.modify({
-                  url: "/users/42",
-                  headers: Headers.fromInput({ "x-name": "modified", cookie: "session=updated" }),
-                }),
-              ),
-            )
-          }),
-        ).get(
-          Route.schemaHeaders({ "x-name": Schema.String }),
-          Route.schemaCookies({ session: Schema.String }),
-          Route.schemaPathParams({ id: Schema.NumberFromString }),
-          Route.json(function* (ctx) {
-            test.expect(yield* HttpRouter.params).toEqual({ id: "1" })
+        "/users/:id": Route.make(
+          Route.use(
+            Route.json(function* (_, next) {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              return yield* next.pipe(
+                Effect.provideService(
+                  HttpServerRequest.HttpServerRequest,
+                  request.modify({
+                    url: "/users/42",
+                    headers: Headers.fromInput({ "x-name": "modified", cookie: "session=updated" }),
+                  }),
+                ),
+              )
+            }),
+          ),
+          Route.get(
+            Route.schemaHeaders({ "x-name": Schema.String }),
+            Route.schemaCookies({ session: Schema.String }),
+            Route.schemaPathParams({ id: Schema.NumberFromString }),
+            Route.json(function* (ctx) {
+              test.expect(yield* HttpRouter.params).toEqual({ id: "1" })
 
-            return {
-              name: ctx.headers["x-name"],
-              session: ctx.cookies.session,
-              id: ctx.pathParams.id,
-            }
-          }),
+              return {
+                name: ctx.headers["x-name"],
+                session: ctx.cookies.session,
+                id: ctx.pathParams.id,
+              }
+            }),
+          ),
         ),
       })
       const router = yield* RouteHttp.toHttpRouter(routes)
@@ -113,27 +119,30 @@ test.describe("Effect HTTP interoperability", () => {
     Effect.gen(function* () {
       const client = TestHttpClient.fromHandler(
         RouteHttp.toWebHandler(
-          Route.use(
-            Route.filter(function* () {
-              const body = yield* HttpServerRequest.schemaBodyJson(
-                Schema.Struct({ name: Schema.String }),
-              )
-              return { context: { name: body.name } }
-            }),
-          ).post(
-            Route.schemaBodyJson({ name: Schema.String }),
-            Route.schemaBodyJson({ age: Schema.Number }),
-            Route.json(function* (ctx) {
-              test.expect(ctx.body.name).toBe(ctx.name)
+          Route.make(
+            Route.use(
+              Route.filter(function* () {
+                const body = yield* HttpServerRequest.schemaBodyJson(
+                  Schema.Struct({ name: Schema.String }),
+                )
+                return { context: { name: body.name } }
+              }),
+            ),
+            Route.post(
+              Route.schemaBodyJson({ name: Schema.String }),
+              Route.schemaBodyJson({ age: Schema.Number }),
+              Route.json(function* (ctx) {
+                test.expect(ctx.body.name).toBe(ctx.name)
 
-              const body = yield* HttpServerRequest.schemaBodyJson(
-                Schema.Struct({ age: Schema.Number }),
-              )
+                const body = yield* HttpServerRequest.schemaBodyJson(
+                  Schema.Struct({ age: Schema.Number }),
+                )
 
-              test.expect(ctx.body.age).toBe(body.age)
+                test.expect(ctx.body.age).toBe(body.age)
 
-              return ctx.body
-            }),
+                return ctx.body
+              }),
+            ),
           ),
         ),
       )
@@ -181,20 +190,23 @@ test.describe("Effect HTTP interoperability", () => {
       const context = yield* Effect.context<TestLogger.TestLogger>()
       const client = TestHttpClient.fromHandler(
         RouteHttp.toWebHandlerWith(context)(
-          Route.use(
-            Route.json((_, next) =>
-              next.pipe(
-                Effect.tapError((error) => {
-                  test.expect(error).toBeInstanceOf(HttpServerError.HttpServerError)
-                  test.expect(error).toMatchObject({
-                    reason: { _tag: "RequestParseError", cause: test.expect.any(SyntaxError) },
-                  })
+          Route.make(
+            Route.use(
+              Route.json((_, next) =>
+                next.pipe(
+                  Effect.tapError((error) => {
+                    test.expect(error).toBeInstanceOf(HttpServerError.HttpServerError)
+                    test.expect(error).toMatchObject({
+                      reason: { _tag: "RequestParseError", cause: test.expect.any(SyntaxError) },
+                    })
 
-                  return Effect.void
-                }),
+                    return Effect.void
+                  }),
+                ),
               ),
             ),
-          ).post(Route.schemaBodyJson({ name: Schema.String }), Route.json({ ok: true })),
+            Route.post(Route.schemaBodyJson({ name: Schema.String }), Route.json({ ok: true })),
+          ),
         ),
       )
       const entity = yield* client.post("http://localhost/", {
@@ -216,23 +228,26 @@ test.describe(`${RouteSchema.schemaHeaders.name}()`, () => {
       hello: string
       "x-custom-header": string
     }
-    const _route = Route.use(
-      RouteSchema.schemaHeaders(
-        Schema.Struct({
-          hello: Schema.String,
-        }),
+    const _route = Route.make(
+      Route.use(
+        RouteSchema.schemaHeaders(
+          Schema.Struct({
+            hello: Schema.String,
+          }),
+        ),
       ),
-    ).get(
-      RouteSchema.schemaHeaders(
-        Schema.Struct({
-          "x-custom-header": Schema.String,
-        }),
-      ),
-      Route.html(function* (ctx) {
-        test.expectTypeOf(ctx.headers).toExtend<ExpectedBindings>()
+      Route.get(
+        RouteSchema.schemaHeaders(
+          Schema.Struct({
+            "x-custom-header": Schema.String,
+          }),
+        ),
+        Route.html(function* (ctx) {
+          test.expectTypeOf(ctx.headers).toExtend<ExpectedBindings>()
 
-        return `<h1>Hello, world!</h1>`
-      }),
+          return `<h1>Hello, world!</h1>`
+        }),
+      ),
     )
 
     test.expectTypeOf<Route.Route.Context<typeof _route>>().toExtend<{
@@ -277,23 +292,26 @@ test.describe(`${RouteSchema.schemaCookies.name}()`, () => {
       session: string
       token: string
     }
-    const _route = Route.use(
-      RouteSchema.schemaCookies(
-        Schema.Struct({
-          session: Schema.String,
-        }),
+    const _route = Route.make(
+      Route.use(
+        RouteSchema.schemaCookies(
+          Schema.Struct({
+            session: Schema.String,
+          }),
+        ),
       ),
-    ).get(
-      RouteSchema.schemaCookies(
-        Schema.Struct({
-          token: Schema.String,
-        }),
-      ),
-      Route.html(function* (ctx) {
-        test.expectTypeOf(ctx.cookies).toExtend<ExpectedBindings>()
+      Route.get(
+        RouteSchema.schemaCookies(
+          Schema.Struct({
+            token: Schema.String,
+          }),
+        ),
+        Route.html(function* (ctx) {
+          test.expectTypeOf(ctx.cookies).toExtend<ExpectedBindings>()
 
-        return `<h1>Hello, world!</h1>`
-      }),
+          return `<h1>Hello, world!</h1>`
+        }),
+      ),
     )
 
     test.expectTypeOf<Route.Route.Context<typeof _route>>().toExtend<{
@@ -334,23 +352,26 @@ test.describe(`${RouteSchema.schemaSearchParams.name}()`, () => {
       page: string
       limit: string
     }
-    const _route = Route.use(
-      RouteSchema.schemaSearchParams(
-        Schema.Struct({
-          page: Schema.String,
-        }),
+    const _route = Route.make(
+      Route.use(
+        RouteSchema.schemaSearchParams(
+          Schema.Struct({
+            page: Schema.String,
+          }),
+        ),
       ),
-    ).get(
-      RouteSchema.schemaSearchParams(
-        Schema.Struct({
-          limit: Schema.String,
-        }),
-      ),
-      Route.html(function* (ctx) {
-        test.expectTypeOf(ctx.searchParams).toExtend<ExpectedBindings>()
+      Route.get(
+        RouteSchema.schemaSearchParams(
+          Schema.Struct({
+            limit: Schema.String,
+          }),
+        ),
+        Route.html(function* (ctx) {
+          test.expectTypeOf(ctx.searchParams).toExtend<ExpectedBindings>()
 
-        return `<h1>Hello, world!</h1>`
-      }),
+          return `<h1>Hello, world!</h1>`
+        }),
+      ),
     )
 
     test.expectTypeOf<Route.Route.Context<typeof _route>>().toExtend<{

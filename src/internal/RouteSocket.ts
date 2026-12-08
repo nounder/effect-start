@@ -6,6 +6,7 @@ import type * as Scope from "effect/Scope"
 import * as Socket from "effect/socket/Socket"
 import * as Entity from "../Entity.ts"
 import * as Route from "../Route.ts"
+import * as RouteMount from "./RouteMount.ts"
 import type * as Values from "./Values.ts"
 
 export const HandlerScope = Context.Reference<Scope.Scope | undefined>(
@@ -60,7 +61,7 @@ export function ws<D, B, I extends Route.Route.Tuple, E = never, R = never>(
       return effect as Effect.Effect<void, E, R | Scope.Scope>
     }
 
-    const route = Route.make<{ protocol: "ws" }, {}, void, E, WsRouteR<R>>(
+    const route = RouteMount.fromHandler<{ protocol: "ws" }, {}, void, E, WsRouteR<R>>(
       (context) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest

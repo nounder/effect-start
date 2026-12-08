@@ -95,7 +95,7 @@ test.it("converts JSON primitives for Route.json", () =>
 test.it("handles method-specific routes", () =>
   Effect.gen(function* () {
     const handler = RouteHttp.toWebHandler(
-      Route.get(Route.text("get resource")).post(Route.text("post resource")),
+      Route.make(Route.get(Route.text("get resource")), Route.post(Route.text("post resource"))),
     )
     const client = TestHttpClient.fromHandler(handler)
 
@@ -286,6 +286,40 @@ test.it("includes descriptor properties in handler context", () =>
   }).pipe(Effect.runPromise),
 )
 
+test.it("uses Route.describe for dispatch and handler context", () =>
+  Effect.gen(function* () {
+    const routes = Route.make(
+      Route.describe({ method: "POST", format: "text", label: "ready" }),
+      Route.handle(function* (ctx) {
+        test.expectTypeOf(ctx.method).toEqualTypeOf<"POST">()
+        test.expectTypeOf(ctx.format).toEqualTypeOf<"text">()
+        test.expectTypeOf(ctx.label).toEqualTypeOf<"ready">()
+
+        return `${ctx.method}: ${ctx.label}`
+      }),
+    )
+
+    test.expect(Route.descriptor(Route.items(routes)[0])).toEqual({
+      method: "POST",
+      format: "text",
+      label: "ready",
+    })
+
+    const client = TestHttpClient.fromHandler(RouteHttp.toWebHandler(routes))
+    const response = yield* client.post("http://localhost/test")
+
+    test.expect(response.status).toBe(200)
+    test.expect(yield* response.text).toBe("POST: ready")
+    test.expect((yield* client.get("http://localhost/test")).status).toBe(404)
+    test
+      .expect(
+        (yield* client.post("http://localhost/test", { headers: { Accept: "application/json" } }))
+          .status,
+      )
+      .toBe(406)
+  }).pipe(Effect.runPromise),
+)
+
 test.it("includes request in handler context", () =>
   Effect.gen(function* () {
     let capturedRequest: Request | undefined
@@ -315,7 +349,7 @@ test.it("includes request in handler context", () =>
 test.it("uses explicit OPTIONS handler when registered", () =>
   Effect.gen(function* () {
     const handler = RouteHttp.toWebHandler(
-      Route.get(Route.text("users")).options(Route.json({ cors: true })),
+      Route.make(Route.get(Route.text("users")), Route.options(Route.json({ cors: true }))),
     )
     const client = TestHttpClient.fromHandler(handler)
     const entity = yield* client.options("http://localhost/users")
@@ -341,17 +375,20 @@ test.it("uses HttpRouter's GET fallback for HEAD with shared middleware", () =>
   Effect.gen(function* () {
     const calls: Array<string> = []
     const handler = RouteHttp.toWebHandler(
-      Route.use(
-        Route.filter(() => {
-          calls.push("middleware")
-          return { context: {} }
-        }),
-      ).get(
-        Route.text(function* () {
-          const matched = yield* HttpRouter.RouteContext
-          calls.push(matched.route.method)
-          return Entity.make("users", { headers: { "x-handler": matched.route.method } })
-        }),
+      Route.make(
+        Route.use(
+          Route.filter(() => {
+            calls.push("middleware")
+            return { context: {} }
+          }),
+        ),
+        Route.get(
+          Route.text(function* () {
+            const matched = yield* HttpRouter.RouteContext
+            calls.push(matched.route.method)
+            return Entity.make("users", { headers: { "x-handler": matched.route.method } })
+          }),
+        ),
       ),
     )
     const client = TestHttpClient.fromHandler(handler)
@@ -368,17 +405,20 @@ test.it("explicit HEAD route takes precedence over GET fallback", () =>
   Effect.gen(function* () {
     const calls: Array<string> = []
     const handler = RouteHttp.toWebHandler(
-      Route.get(
-        Route.text(function* () {
-          calls.push("GET")
-          return "from GET"
-        }),
-      ).head(
-        Route.text(function* () {
-          const matched = yield* HttpRouter.RouteContext
-          calls.push(matched.route.method)
-          return Entity.make("from HEAD", { headers: { "x-handler": matched.route.method } })
-        }),
+      Route.make(
+        Route.get(
+          Route.text(function* () {
+            calls.push("GET")
+            return "from GET"
+          }),
+        ),
+        Route.head(
+          Route.text(function* () {
+            const matched = yield* HttpRouter.RouteContext
+            calls.push(matched.route.method)
+            return Entity.make("from HEAD", { headers: { "x-handler": matched.route.method } })
+          }),
+        ),
       ),
     )
     const client = TestHttpClient.fromHandler(handler)
@@ -491,7 +531,10 @@ test.it("handles Accept with quality values", () =>
 test.it("keeps content negotiation independent across methods and requests", () =>
   Effect.gen(function* () {
     const handler = RouteHttp.toWebHandler(
-      Route.get(Route.json({ method: "GET" }), Route.html("<p>GET</p>")).post(Route.text("POST")),
+      Route.make(
+        Route.get(Route.json({ method: "GET" }), Route.html("<p>GET</p>")),
+        Route.post(Route.text("POST")),
+      ),
     )
     const client = TestHttpClient.fromHandler(handler)
     const requests = [
@@ -533,13 +576,16 @@ test.it("shared middleware does not register handlers for undeclared methods", (
   Effect.gen(function* () {
     const calls: Array<string> = []
     const handler = RouteHttp.toWebHandler(
-      Route.use(
-        Route.handle(function* (_ctx, next) {
-          const request = yield* Route.Request
-          calls.push(request.method)
-          return yield* next
-        }),
-      ).get(Route.json({ method: "GET" })),
+      Route.make(
+        Route.use(
+          Route.handle(function* (_ctx, next) {
+            const request = yield* Route.Request
+            calls.push(request.method)
+            return yield* next
+          }),
+        ),
+        Route.get(Route.json({ method: "GET" })),
+      ),
     )
     const client = TestHttpClient.fromHandler(handler)
 
@@ -829,22 +875,24 @@ test.describe(Route.devOnly, () => {
     Effect.gen(function* () {
       const runtime = yield* Effect.context<Development.Development>()
       const handler = RouteHttp.toWebHandlerWith(runtime)(
-        Route.use(
-          Route.filter(function* () {
-            return { context: { shared: true as const } }
-          }),
-        )
-          .use(Route.devOnly)
-          .get(
+        Route.make(
+          Route.use(
+            Route.filter(function* () {
+              return { context: { shared: true as const } }
+            }),
+          ),
+          Route.use(Route.devOnly),
+          Route.get(
             Route.text(function* (ctx) {
               return `${ctx.shared}:get`
             }),
-          )
-          .post(
+          ),
+          Route.post(
             Route.text(function* (ctx) {
               return `${ctx.shared}:post`
             }),
           ),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
 
@@ -891,10 +939,13 @@ test.describe("middleware chain", () => {
   test.it("passes enriched context to handler", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(Route.filter({ context: { answer: 42 } })).get(
-          Route.text(function* (ctx) {
-            return `The answer is ${ctx.answer}`
-          }),
+        Route.make(
+          Route.use(Route.filter({ context: { answer: 42 } })),
+          Route.get(
+            Route.text(function* (ctx) {
+              return `The answer is ${ctx.answer}`
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -908,13 +959,15 @@ test.describe("middleware chain", () => {
   test.it("composes multiple middlewares with cumulative context", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(Route.filter({ context: { a: 1 } }))
-          .use(Route.filter({ context: { b: 2 } }))
-          .get(
+        Route.make(
+          Route.use(Route.filter({ context: { a: 1 } })),
+          Route.use(Route.filter({ context: { b: 2 } })),
+          Route.get(
             Route.text(function* (ctx) {
               return `a=${ctx.a},b=${ctx.b}`
             }),
           ),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -926,17 +979,19 @@ test.describe("middleware chain", () => {
   test.it("later middleware can access earlier context", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(Route.filter({ context: { x: 10 } }))
-          .use(
+        Route.make(
+          Route.use(Route.filter({ context: { x: 10 } })),
+          Route.use(
             Route.filter(function* (ctx) {
               return { context: { doubled: ctx.x * 2 } }
             }),
-          )
-          .get(
+          ),
+          Route.get(
             Route.text(function* (ctx) {
               return `doubled=${ctx.doubled}`
             }),
           ),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -949,11 +1004,14 @@ test.describe("middleware chain", () => {
     Effect.gen(function* () {
       const runtime = yield* Effect.context<TestLogger.TestLogger>()
       const handler = RouteHttp.toWebHandlerWith(runtime)(
-        Route.use(
-          Route.filter(function* () {
-            return yield* Effect.fail(new Error("middleware failed"))
-          }),
-        ).get(Route.text("should not reach")),
+        Route.make(
+          Route.use(
+            Route.filter(function* () {
+              return yield* Effect.fail(new Error("middleware failed"))
+            }),
+          ),
+          Route.get(Route.text("should not reach")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -973,17 +1031,19 @@ test.describe("middleware chain", () => {
   test.it("applies middleware to all methods", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(Route.filter({ context: { shared: true } }))
-          .get(
+        Route.make(
+          Route.use(Route.filter({ context: { shared: true } })),
+          Route.get(
             Route.text(function* (ctx) {
               return `GET:${ctx.shared}`
             }),
-          )
-          .post(
+          ),
+          Route.post(
             Route.text(function* (ctx) {
               return `POST:${ctx.shared}`
             }),
           ),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
 
@@ -1017,11 +1077,14 @@ test.describe("middleware chain", () => {
   test.it("wildcard and method-specific middlewares compose in order", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(Route.filter({ context: { a: 1 } })).get(
-          Route.filter({ context: { b: 2 } }),
-          Route.text(function* (ctx) {
-            return `a=${ctx.a},b=${ctx.b}`
-          }),
+        Route.make(
+          Route.use(Route.filter({ context: { a: 1 } })),
+          Route.get(
+            Route.filter({ context: { b: 2 } }),
+            Route.text(function* (ctx) {
+              return `a=${ctx.a},b=${ctx.b}`
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -1034,15 +1097,18 @@ test.describe("middleware chain", () => {
   test.it("method-specific middleware only affects its method", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.get(
-          Route.filter({ context: { getOnly: true } }),
-          Route.text(function* (ctx) {
-            return `GET:${ctx.getOnly}`
-          }),
-        ).post(
-          Route.text(function* (ctx) {
-            return `POST:${(ctx as { getOnly?: unknown }).getOnly}`
-          }),
+        Route.make(
+          Route.get(
+            Route.filter({ context: { getOnly: true } }),
+            Route.text(function* (ctx) {
+              return `GET:${ctx.getOnly}`
+            }),
+          ),
+          Route.post(
+            Route.text(function* (ctx) {
+              return `POST:${(ctx as { getOnly?: unknown }).getOnly}`
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -1060,12 +1126,15 @@ test.describe("middleware chain", () => {
   test.it("json middleware wraps json response content", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.json(function* (_ctx, next) {
-            const value = yield* next.json
-            return { data: value }
-          }),
-        ).get(Route.json({ message: "hello", count: 42 })),
+        Route.make(
+          Route.use(
+            Route.json(function* (_ctx, next) {
+              const value = yield* next.json
+              return { data: value }
+            }),
+          ),
+          Route.get(Route.json({ message: "hello", count: 42 })),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -1081,19 +1150,21 @@ test.describe("middleware chain", () => {
   test.it("multiple json middlewares compose in order", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.json(function* (_ctx, next) {
-            const value = yield* next.json
-            return { outer: value }
-          }),
-        )
-          .use(
+        Route.make(
+          Route.use(
+            Route.json(function* (_ctx, next) {
+              const value = yield* next.json
+              return { outer: value }
+            }),
+          ),
+          Route.use(
             Route.json(function* (_ctx, next) {
               const value = yield* next.json
               return { inner: value }
             }),
-          )
-          .get(Route.json({ original: true })),
+          ),
+          Route.get(Route.json({ original: true })),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -1107,12 +1178,15 @@ test.describe("middleware chain", () => {
   test.it("json middleware passes through non-json responses", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.json(function* (_ctx, next) {
-            const value = yield* next.json
-            return { wrapped: value }
-          }),
-        ).get(Route.json({ type: "json" }), Route.text("plain text")),
+        Route.make(
+          Route.use(
+            Route.json(function* (_ctx, next) {
+              const value = yield* next.json
+              return { wrapped: value }
+            }),
+          ),
+          Route.get(Route.json({ type: "json" }), Route.text("plain text")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
 
@@ -1136,12 +1210,15 @@ test.describe("middleware chain", () => {
   test.it("text middleware wraps text response content", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.text(function* (_ctx, next) {
-            const value = yield* next.text
-            return `wrapped: ${value}`
-          }),
-        ).get(Route.text("hello")),
+        Route.make(
+          Route.use(
+            Route.text(function* (_ctx, next) {
+              const value = yield* next.text
+              return `wrapped: ${value}`
+            }),
+          ),
+          Route.get(Route.text("hello")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -1154,12 +1231,15 @@ test.describe("middleware chain", () => {
   test.it("html middleware wraps html response content", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.html(function* (_ctx, next) {
-            const value = yield* next.html
-            return `<div>${value}</div>`
-          }),
-        ).get(Route.html("<span>content</span>")),
+        Route.make(
+          Route.use(
+            Route.html(function* (_ctx, next) {
+              const value = yield* next.html
+              return `<div>${value}</div>`
+            }),
+          ),
+          Route.get(Route.html("<span>content</span>")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -1175,13 +1255,16 @@ test.describe("middleware chain", () => {
       const decoder = new TextDecoder()
 
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.bytes(function* (_ctx, next) {
-            const value = yield* next.bytes
-            const text = decoder.decode(value)
-            return encoder.encode(`wrapped:${text}`)
-          }),
-        ).get(Route.bytes(encoder.encode("data"))),
+        Route.make(
+          Route.use(
+            Route.bytes(function* (_ctx, next) {
+              const value = yield* next.bytes
+              const text = decoder.decode(value)
+              return encoder.encode(`wrapped:${text}`)
+            }),
+          ),
+          Route.get(Route.bytes(encoder.encode("data"))),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/test")
@@ -1196,37 +1279,40 @@ test.describe("middleware chain", () => {
       const calls: Array<string> = []
 
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.filter({
-            context: {
-              name: "Johnny",
-            },
-          }),
-          Route.text(function* (_ctx, next) {
-            calls.push("wildcard text 1")
-            return "1st layout: " + (yield* next.text)
-          }),
-          Route.json(function* (_ctx, next) {
-            calls.push("wildcard json")
-            return { data: yield* next.json }
-          }),
-          Route.text(function* (_ctx, next) {
-            calls.push("wildcard text 2")
-            return "2nd layout: " + (yield* next.text)
-          }),
-        ).get(
-          Route.json(function* (_ctx) {
-            calls.push("method json")
-            return { ok: true }
-          }),
-          Route.text(function* (_ctx, next) {
-            calls.push("method text 1")
-            return "Prefix: " + (yield* next.text)
-          }),
-          Route.text(function* (ctx) {
-            calls.push("method text 2")
-            return `Hello, ${ctx.name}`
-          }),
+        Route.make(
+          Route.use(
+            Route.filter({
+              context: {
+                name: "Johnny",
+              },
+            }),
+            Route.text(function* (_ctx, next) {
+              calls.push("wildcard text 1")
+              return "1st layout: " + (yield* next.text)
+            }),
+            Route.json(function* (_ctx, next) {
+              calls.push("wildcard json")
+              return { data: yield* next.json }
+            }),
+            Route.text(function* (_ctx, next) {
+              calls.push("wildcard text 2")
+              return "2nd layout: " + (yield* next.text)
+            }),
+          ),
+          Route.get(
+            Route.json(function* (_ctx) {
+              calls.push("method json")
+              return { ok: true }
+            }),
+            Route.text(function* (_ctx, next) {
+              calls.push("method text 1")
+              return "Prefix: " + (yield* next.text)
+            }),
+            Route.text(function* (ctx) {
+              calls.push("method text 2")
+              return `Hello, ${ctx.name}`
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -1271,21 +1357,24 @@ test.describe("middleware chain", () => {
   test.it("merges headers", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          RouteSchema.schemaHeaders(
-            Schema.Struct({
-              "x-shared": Schema.String,
+        Route.make(
+          Route.use(
+            RouteSchema.schemaHeaders(
+              Schema.Struct({
+                "x-shared": Schema.String,
+              }),
+            ),
+          ),
+          Route.get(
+            RouteSchema.schemaHeaders(
+              Schema.Struct({
+                "x-get-only": Schema.String,
+              }),
+            ),
+            Route.text(function* (ctx) {
+              return `shared=${ctx.headers["x-shared"]},getOnly=${ctx.headers["x-get-only"]}`
             }),
           ),
-        ).get(
-          RouteSchema.schemaHeaders(
-            Schema.Struct({
-              "x-get-only": Schema.String,
-            }),
-          ),
-          Route.text(function* (ctx) {
-            return `shared=${ctx.headers["x-shared"]},getOnly=${ctx.headers["x-get-only"]}`
-          }),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -1312,18 +1401,20 @@ test.describe("toWebHandler type constraints", () => {
   })
 
   test.it("accepts multiple routes with methods", () => {
-    RouteHttp.toWebHandler(Route.get(Route.text("hello")).post(Route.text("world")))
+    RouteHttp.toWebHandler(
+      Route.make(Route.get(Route.text("hello")), Route.post(Route.text("world"))),
+    )
   })
 
   test.it("rejects routes without method", () => {
-    const noMethod = Route.empty.pipe(Route.text("hello"))
+    const noMethod = Route.make(Route.empty, Route.text("hello"))
     // @ts-expect-error
     RouteHttp.toWebHandler(noMethod)
   })
 
   test.it("rejects mixed routes where one has method and one doesn't", () => {
     const withMethod = Route.get(Route.text("hello"))
-    const withoutMethod = Route.empty.pipe(Route.text("hello"))
+    const withoutMethod = Route.make(Route.empty, Route.text("hello"))
     const mixed = [...withMethod, ...withoutMethod] as const
     // @ts-expect-error
     RouteHttp.toWebHandler(mixed)
@@ -1887,14 +1978,15 @@ test.describe("schema handlers", () => {
   test.it("composes shared middleware with method-specific schema", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          RouteSchema.schemaHeaders(
-            Schema.Struct({
-              "x-api-version": Schema.String,
-            }),
+        Route.make(
+          Route.use(
+            RouteSchema.schemaHeaders(
+              Schema.Struct({
+                "x-api-version": Schema.String,
+              }),
+            ),
           ),
-        )
-          .post(
+          Route.post(
             RouteSchema.schemaBodyJson(
               Schema.Struct({
                 action: Schema.String,
@@ -1906,8 +1998,8 @@ test.describe("schema handlers", () => {
                 action: ctx.body.action,
               }
             }),
-          )
-          .get(
+          ),
+          Route.get(
             RouteSchema.schemaSearchParams(
               Schema.Struct({
                 id: Schema.String,
@@ -1920,6 +2012,7 @@ test.describe("schema handlers", () => {
               }
             }),
           ),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
 
@@ -2482,16 +2575,19 @@ test.describe("RouteMap layer routes", () => {
       const calls: Array<string> = []
 
       const tree = Route.map({
-        "*": Route.use(
-          Route.filter(function* () {
-            calls.push("layer1")
-            return { context: {} }
-          }),
-        ).use(
-          Route.filter(function* () {
-            calls.push("layer2")
-            return { context: {} }
-          }),
+        "*": Route.make(
+          Route.use(
+            Route.filter(function* () {
+              calls.push("layer1")
+              return { context: {} }
+            }),
+          ),
+          Route.use(
+            Route.filter(function* () {
+              calls.push("layer2")
+              return { context: {} }
+            }),
+          ),
         ),
         "/test": Route.get(
           Route.text(function* () {
@@ -2692,16 +2788,19 @@ test.describe("RouteMap layer routes", () => {
       const calls: Array<string> = []
 
       const tree = Route.map({
-        "*": Route.use(
-          Route.filter(function* () {
-            calls.push("layer1")
-            return { context: {} }
-          }),
-        ).use(
-          Route.filter(function* () {
-            calls.push("layer2")
-            return { context: {} }
-          }),
+        "*": Route.make(
+          Route.use(
+            Route.filter(function* () {
+              calls.push("layer1")
+              return { context: {} }
+            }),
+          ),
+          Route.use(
+            Route.filter(function* () {
+              calls.push("layer2")
+              return { context: {} }
+            }),
+          ),
         ),
         "/test": Route.get(
           Route.text(function* () {
@@ -2890,15 +2989,18 @@ test.describe("Route.handle (format=*)", () => {
   test.it("handle middleware wraps handle handler", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            const value = yield* next.text
-            return `wrapped: ${value}`
-          }),
-        ).get(
-          Route.handle(function* () {
-            return "inner"
-          }),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              const value = yield* next.text
+              return `wrapped: ${value}`
+            }),
+          ),
+          Route.get(
+            Route.handle(function* () {
+              return "inner"
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -2916,16 +3018,19 @@ test.describe("Route.handle (format=*)", () => {
       const calls: Array<string> = []
 
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            calls.push("render middleware")
-            return next.stream
-          }),
-        ).get(
-          Route.json(function* () {
-            calls.push("json handler")
-            return { type: "json" }
-          }),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              calls.push("render middleware")
+              return next.stream
+            }),
+          ),
+          Route.get(
+            Route.json(function* () {
+              calls.push("json handler")
+              return { type: "json" }
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -2947,24 +3052,27 @@ test.describe("Route.handle (format=*)", () => {
       const calls: Array<string> = []
 
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            calls.push("render middleware 1")
-            return next.stream
-          }),
-          Route.handle(function* (_ctx, next) {
-            calls.push("render middleware 2")
-            return next.stream
-          }),
-          Route.json(function* (_ctx, next) {
-            calls.push("json middleware")
-            return yield* next.json
-          }),
-        ).get(
-          Route.json(function* () {
-            calls.push("json handler")
-            return { type: "json" }
-          }),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              calls.push("render middleware 1")
+              return next.stream
+            }),
+            Route.handle(function* (_ctx, next) {
+              calls.push("render middleware 2")
+              return next.stream
+            }),
+            Route.json(function* (_ctx, next) {
+              calls.push("json middleware")
+              return yield* next.json
+            }),
+          ),
+          Route.get(
+            Route.json(function* () {
+              calls.push("json handler")
+              return { type: "json" }
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -3060,19 +3168,22 @@ test.describe("Route.handle (format=*)", () => {
   test.it("multiple render middlewares chain correctly", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            const value = yield* next.text
-            return `outer(${value})`
-          }),
-          Route.handle(function* (_ctx, next) {
-            const value = yield* next.text
-            return `inner(${value})`
-          }),
-        ).get(
-          Route.handle(function* () {
-            return "content"
-          }),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              const value = yield* next.text
+              return `outer(${value})`
+            }),
+            Route.handle(function* (_ctx, next) {
+              const value = yield* next.text
+              return `inner(${value})`
+            }),
+          ),
+          Route.get(
+            Route.handle(function* () {
+              return "content"
+            }),
+          ),
         ),
       )
       const client = TestHttpClient.fromHandler(handler)
@@ -3086,12 +3197,15 @@ test.describe("Route.handle (format=*)", () => {
   test.it("render middleware can wrap text handler", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            const value = yield* next.text
-            return `[${value}]`
-          }),
-        ).get(Route.text("hello")),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              const value = yield* next.text
+              return `[${value}]`
+            }),
+          ),
+          Route.get(Route.text("hello")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/", {
@@ -3106,12 +3220,15 @@ test.describe("Route.handle (format=*)", () => {
   test.it("render middleware can wrap html handler", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.use(
-          Route.handle(function* (_ctx, next) {
-            const value = yield* next.text
-            return `<!DOCTYPE html>${value}`
-          }),
-        ).get(Route.html("<body>content</body>")),
+        Route.make(
+          Route.use(
+            Route.handle(function* (_ctx, next) {
+              const value = yield* next.text
+              return `<!DOCTYPE html>${value}`
+            }),
+          ),
+          Route.get(Route.html("<body>content</body>")),
+        ),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/", {
@@ -3343,7 +3460,7 @@ test.describe("HttpRouter interoperability", () => {
               })
             })
           const routes = Route.map({
-            "*": Route.use(middleware("first")).use(middleware("second")),
+            "*": Route.make(Route.use(middleware("first")), Route.use(middleware("second"))),
             "/": Route.get(
               Route.text(function* () {
                 events.push("handler")
@@ -3449,13 +3566,16 @@ test.describe("HttpRouter interoperability", () => {
       let wrapped = 0
       const router = yield* RouteHttp.toHttpRouter(
         Route.map({
-          "/item": Route.get(
-            Route.filter(() => {
-              wrapped++
-              return { context: {} }
-            }),
-            Route.json({ ok: true }),
-          ).get(Route.html("<p>ok</p>")),
+          "/item": Route.make(
+            Route.get(
+              Route.filter(() => {
+                wrapped++
+                return { context: {} }
+              }),
+              Route.json({ ok: true }),
+            ),
+            Route.get(Route.html("<p>ok</p>")),
+          ),
         }),
       )
       const client = TestHttpClient.fromHandler(
