@@ -264,9 +264,7 @@ export default Start.pack(
               data: [
                 "selector #messages",
                 "mode append",
-                ...Html.text(h.li(ctx.body.text))
-                  .split("\n")
-                  .map((line) => `elements ${line}`),
+                `elements ${Html.text(h.li(ctx.body.text)).replace(/\r\n?|\n/g, "\nelements ")}`,
               ],
             }),
           ),
@@ -276,42 +274,35 @@ export default Start.pack(
   ),
   BunBundle.layer({ entrypoints: ["effect-start/datastar"] }),
 )
+
+Start.runMain(import.meta)
 ```
 
 ## Tailwind CSS
 
-Install `tailwindcss` package to use integration with Effect Start:
-
 ```ts
-import { Bundle, h, Route, Start } from "effect-start"
-import { BunBundle } from "effect-start/bun"
-import { TailwindBundlePlugin } from "effect-start/tailwind"
+import { h, Route, Start } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 export default Start.pack(
   Route.layer(
     Route.map({
       "*": Route.use(
         Route.html(function* (_, next) {
-          const bundle = yield* Bundle.Bundle
+          const tailwind = yield* Tailwind.Tailwind
           return h.html(
-            h.head(h.link.attrs({ rel: "stylesheet", href: bundle.resolve("./app.css") })),
+            h.head(h.link.attrs({ rel: "stylesheet", href: tailwind.path })),
             h.body(yield* next.html),
           )
         }),
       ),
+      "/": Route.get(Route.html(h.p.class("font-bold").children("Hello"))),
     }),
   ),
-  BunBundle.layer({
-    entrypoints: [import.meta.resolve("./app.css")],
-    plugins: [TailwindBundlePlugin.make()],
-  }),
+  Tailwind.layer(),
 )
-```
 
-In `app.css`:
-
-```css
-@import "tailwindcss" source(".");
+Start.runMain(import.meta)
 ```
 
 ## Oxlint

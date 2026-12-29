@@ -133,7 +133,7 @@ const routes = Route.map({
             data: [
               "selector #chat-messages",
               "mode append",
-              `elements ${Html.text(ChatMessage(message, true))}`,
+              `elements ${Html.text(ChatMessage(message, true)).replace(/\r\n?|\n/g, "\nelements ")}`,
             ],
           })),
         )

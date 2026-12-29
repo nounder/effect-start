@@ -93,7 +93,11 @@ export default Route.make(
           const html = Html.text(Chat.Message(msg, true))
           return {
             event: "datastar-patch-elements",
-            data: ["selector #chat-messages", "mode append", `elements ${html}`],
+            data: [
+              "selector #chat-messages",
+              "mode append",
+              `elements ${html.replace(/\r\n?|\n/g, "\nelements ")}`,
+            ],
           }
         }),
       ),
