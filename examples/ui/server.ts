@@ -1,9 +1,9 @@
 import { Route, Start } from "effect-start"
 import { BunBundle } from "effect-start/bun"
 import { Tailwind } from "effect-start/tailwind"
-import commandRoute from "./routes/command/route.tsx"
-import layer from "./routes/layer.tsx"
-import route from "./routes/route.tsx"
+import commandRoute from "./routes/command/route.ts"
+import layer from "./routes/layer.ts"
+import route from "./routes/route.ts"
 
 Start.serve(
   Start.pack(

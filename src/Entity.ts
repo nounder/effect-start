@@ -95,12 +95,19 @@ function isDirectJson(value: unknown): value is Exclude<Values.Json, string> {
   )
 }
 
+// Route handlers can stream strings (including rendered HTML) as well as bytes.
+function byteChunks(stream: Stream.Stream<unknown, unknown, unknown>) {
+  return Stream.map(stream as Stream.Stream<string | Uint8Array, unknown>, (chunk) =>
+    typeof chunk === "string" ? textEncoder.encode(chunk) : chunk,
+  )
+}
+
 function getText(
   self: Entity<unknown, unknown>,
 ): Effect.Effect<string, Schema.SchemaError | unknown> {
   const v = self.body
   if (StreamExtra.isStream(v)) {
-    return Stream.mkString(Stream.decodeText(v as Stream.Stream<Uint8Array, unknown, never>))
+    return Stream.mkString(Stream.decodeText(byteChunks(v)))
   }
   if (Effect.isEffect(v)) {
     return Effect.flatMap(
@@ -180,11 +187,7 @@ function getBytes(
 ): Effect.Effect<Uint8Array, Schema.SchemaError | unknown> {
   const v = self.body
   if (StreamExtra.isStream(v)) {
-    return Stream.runFold(
-      v as Stream.Stream<Uint8Array, unknown, never>,
-      () => new Uint8Array(0),
-      Values.concatBytes,
-    )
+    return Stream.runFold(byteChunks(v), () => new Uint8Array(0), Values.concatBytes)
   }
   if (Effect.isEffect(v)) {
     return Effect.flatMap(

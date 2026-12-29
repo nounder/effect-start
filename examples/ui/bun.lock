@@ -5,7 +5,8 @@
     "": {
       "name": "effect-start-ui-example",
       "dependencies": {
-        "effect": "^4.0.0",
+        "effect": "^4.2.2",
+        "effect-start": "github:nounder/effect-start#0e37639fbb55eb36389299c0b092705987d8685b",
       },
       "devDependencies": {
         "@types/bun": "^1.3.4",
@@ -106,7 +107,9 @@
 
     "decimal.js": ["decimal.js@10.6.0", "", {}, "sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg=="],
 
-    "effect": ["effect@4.0.1", "", {}, "sha512-b1VlQG9g8fwxE5QnIZuPoOP/0MsqHJSRKxUijjoM80E5q95FXrX5yWtY5XI8G+GJsBQAVSDbLS458z9a++uVvw=="],
+    "effect": ["effect@4.2.2", "", {}, "sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg=="],
+
+    "effect-start": ["effect-start@github:nounder/effect-start#0e37639", { "peerDependencies": { "effect": "^4.2.2", "esbuild": ">=0.28.1", "rolldown": ">=1.1.2" }, "optionalPeers": ["esbuild", "rolldown"] }, "nounder-effect-start-0e37639", "sha512-TfyTQgk5GyqW9pC4RTGuOxuv9ep5pEsVFOhRWj1GJc3m0bObl4EVF9NQTBL+sbkKrSk3IKHGz1M8tSZ36Wqrgg=="],
 
     "entities": ["entities@6.0.1", "", {}, "sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g=="],
 

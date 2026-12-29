@@ -57,7 +57,7 @@ export namespace FileRouteMap {
 
 export type FileRoute = {
   handle: "route" | "layer"
-  // eg. `users/[userId]/route.tsx`, `(admin)/users/route.tsx`
+  // eg. `users/[userId]/route.ts`, `(admin)/users/route.ts`
   modulePath: string
   // eg. `/about`, `/users/:userId`, `/users` (groups stripped + leading slash)
   routePath: PathPattern.PathPattern
@@ -66,10 +66,10 @@ export type FileRoute = {
 /**
  * Routes sorted by depth, with rest parameters at the end.
  *
- * - Layer.tsx
- * - Users/route.tsx
- * - Users/[userId]/route.tsx
- * - [[rest]]/route.tsx
+ * - Layer.ts
+ * - Users/route.ts
+ * - Users/[userId]/route.ts
+ * - [[rest]]/route.ts
  */
 export type OrderedFileRoutes = Array<FileRoute>
 

@@ -1,9 +1,8 @@
 import * as test from "bun:test"
+import { h } from "effect-start"
 import type * as Engine from "effect-start/datastar"
 import * as Html from "effect-start/Html"
-import type { JSX } from "effect-start/jsx-runtime"
 import { JSDOM } from "jsdom"
-import type { DataEvent } from "../../src/datastar/jsx.ts"
 
 // JSDOM's event getters accept proxies, so retain Bun's native events for the regression test.
 const NativeEvent = globalThis.Event
@@ -124,9 +123,9 @@ test.describe("createDataEvent", () => {
   })
 })
 
-test.describe("datastar jsx", () => {
+test.describe("datastar attributes", () => {
   test.it("data-init function argument is typed as DataEvent", () => {
-    const props: JSX.IntrinsicElements["div"] = {
+    const props: Html.Attributes<"div"> = {
       "data-init": (e) => {
         test.expectTypeOf(e).toMatchTypeOf<Engine.DataEvent>()
         test.expectTypeOf(e.target).toMatchTypeOf<Engine.HTMLOrSVG>()
@@ -443,30 +442,27 @@ test.describe("computed", () => {
   test.it("rendered object value works with function leaves", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { speechState: "idle" },
-          children: [
-            Html.make("div", {
-              "data-computed": {
-                listening: (e) => e.signals.speechState !== "idle",
-                statusText: (e) => {
-                  return (
-                    (
-                      {
-                        idle: "Idle",
-                        listening: "Listening",
-                        speaking: "Speaking",
-                        paused: "Paused",
-                      } as Record<string, string>
-                    )[e.signals.speechState] ?? "Idle"
-                  )
-                },
+        h.div.attrs({ "data-signals": { speechState: "idle" } }).children(
+          h.div.attrs({
+            "data-computed": {
+              listening: (e) => e.signals.speechState !== "idle",
+              statusText: (e) => {
+                return (
+                  (
+                    {
+                      idle: "Idle",
+                      listening: "Listening",
+                      speaking: "Speaking",
+                      paused: "Paused",
+                    } as Record<string, string>
+                  )[String(e.signals.speechState)] ?? "Idle"
+                )
               },
-            }),
-            Html.make("span", { id: "listening", "data-text": "$listening" }),
-            Html.make("span", { id: "status", "data-text": "$statusText" }),
-          ],
-        }),
+            },
+          }),
+          h.span.attrs({ id: "listening", "data-text": "$listening" }),
+          h.span.attrs({ id: "status", "data-text": "$statusText" }),
+        ),
       ),
     )
 
@@ -533,15 +529,12 @@ test.describe("attr", () => {
   test.it("key form works with function expression", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { disabled: false },
-          children: [
-            Html.make("button", {
-              id: "btn",
-              "data-attr:disabled": (e: DataEvent) => e.signals.disabled,
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { disabled: false } }).children(
+          h.button.attrs({
+            id: "btn",
+            "data-attr:disabled": (e) => Boolean(e.signals.disabled),
+          }),
+        ),
       ),
     )
 
@@ -555,18 +548,15 @@ test.describe("attr", () => {
   test.it("rendered object value works with function leaves", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { tip: "hi", banned: false },
-          children: [
-            Html.make("a", {
-              id: "lnk",
-              "data-attr": {
-                title: (e) => e.signals.tip,
-                "aria-disabled": (e) => e.signals.banned,
-              },
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { tip: "hi", banned: false } }).children(
+          h.a.attrs({
+            id: "lnk",
+            "data-attr": {
+              title: (e) => e.signals.tip,
+              "aria-disabled": (e) => e.signals.banned,
+            },
+          }),
+        ),
       ),
     )
     const el = c.querySelector("#lnk")!
@@ -630,15 +620,12 @@ test.describe("class", () => {
   test.it("key form works with function expression", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { showActive: false },
-          children: [
-            Html.make("div", {
-              id: "cls",
-              "data-class:active": (e: DataEvent) => e.signals.showActive,
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { showActive: false } }).children(
+          h.div.attrs({
+            id: "cls",
+            "data-class:active": (e) => Boolean(e.signals.showActive),
+          }),
+        ),
       ),
     )
     const el = c.querySelector("#cls")!
@@ -653,18 +640,15 @@ test.describe("class", () => {
   test.it("rendered object value works with function leaves", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { bold: true, italic: false },
-          children: [
-            Html.make("div", {
-              id: "cls",
-              "data-class": {
-                bold: (e) => e.signals.bold,
-                italic: (e) => e.signals.italic,
-              },
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { bold: true, italic: false } }).children(
+          h.div.attrs({
+            id: "cls",
+            "data-class": {
+              bold: (e) => e.signals.bold,
+              italic: (e) => e.signals.italic,
+            },
+          }),
+        ),
       ),
     )
     const el = c.querySelector("#cls")!
@@ -712,15 +696,12 @@ test.describe("style", () => {
   test.it("key form works with function expression", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { sz: "12px" },
-          children: [
-            Html.make("div", {
-              id: "styled",
-              "data-style:font-size": (e: DataEvent) => e.signals.sz,
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { sz: "12px" } }).children(
+          h.div.attrs({
+            id: "styled",
+            "data-style:font-size": (e) => String(e.signals.sz),
+          }),
+        ),
       ),
     )
     const el = c.querySelector("#styled") as HTMLElement
@@ -735,18 +716,15 @@ test.describe("style", () => {
   test.it("rendered object value works with function leaves", async () => {
     const c = await mount(
       Html.text(
-        Html.make("div", {
-          "data-signals": { wide: "100px", tall: "50px" },
-          children: [
-            Html.make("div", {
-              id: "styled",
-              "data-style": {
-                width: (e) => e.signals.wide,
-                height: (e) => e.signals.tall,
-              },
-            }),
-          ],
-        }),
+        h.div.attrs({ "data-signals": { wide: "100px", tall: "50px" } }).children(
+          h.div.attrs({
+            id: "styled",
+            "data-style": {
+              width: (e) => e.signals.wide,
+              height: (e) => e.signals.tall,
+            },
+          }),
+        ),
       ),
     )
     const el = c.querySelector("#styled") as HTMLElement

@@ -1,6 +1,6 @@
 import * as test from "bun:test"
+import { h } from "effect-start"
 import * as Html from "effect-start/Html"
-import type { HtmlElemenetProps } from "effect-start/jsx"
 
 test.describe("html", () => {
   test.test("plain template", () => {
@@ -119,9 +119,7 @@ test.it("script function child infers event with window and target", () => {
     })
   }
 
-  test.expectTypeOf(handler).toExtend<HtmlElemenetProps[string]>()
-
-  const node = Html.make("script", { children: handler })
+  const node = h.script(handler)
   const html_ = Html.text(node)
 
   test.expect(html_).toContain("<script>(")

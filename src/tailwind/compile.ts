@@ -1,6 +1,7 @@
 import fsPromises from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+// @ts-ignore Only the lazy CSS bundle plugin needs this package, not Tailwind.layer().
 import { compile as _compile, compileAst as _compileAst, Features, Polyfills } from "tailwindcss"
 import * as BunEnhancedResolve from "../bun/internal/BunEnhancedResolve.ts"
 

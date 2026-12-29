@@ -5,10 +5,11 @@
   "scripts": {
     "dev": "bun --hot server.ts",
     "start": "bun server.ts",
-    "typecheck": "bun check"
+    "typecheck": "bun check --project tsconfig.app.json"
   },
   "dependencies": {
-    "effect": "^4.0.0"
+    "effect": "^4.2.2",
+    "effect-start": "github:nounder/effect-start#0e37639fbb55eb36389299c0b092705987d8685b"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",

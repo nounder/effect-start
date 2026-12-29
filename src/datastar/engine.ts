@@ -1,4 +1,4 @@
-import type { DataEvent, HTMLOrSVG } from "./jsx.d.ts"
+import type { DataEvent, HTMLOrSVG } from "./attributes.ts"
 import { aliasify, hasOwn, isHTMLOrSVG, isPojo, pathToObj, snake } from "./utils.ts"
 export type { DataEvent, HTMLOrSVG }
 

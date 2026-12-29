@@ -16,16 +16,14 @@ It exports a layer that applies configuration and changes the behavior of the se
 ```typescript
 import { FileRouter, Start } from "effect-start"
 
-export default Start.layer(
+export default Start.pack(
   FileRouter.layer({
     load: () => import("./routes/routes.gen.ts"),
     path: import.meta.resolve("./routes/routes.gen.ts"),
   }),
 )
 
-if (import.meta.main) {
-  Start.serve(() => import("./server.ts"))
-}
+Start.runMain(import.meta)
 ```
 
 ### File-based Routing
@@ -35,16 +33,16 @@ Effect Start provides automatic file-based routing with support for frontend pag
 ```
 $ tree src/routes
 src/routes
-├── [[...frontend]]
+├── [[frontend]]
 │   └── route.ts
 ├── admin
 │   ├── data.json
-│   │   └── route.tsx
-│   ├── layer.tsx
-│   └── route.tsx
-├── layer.tsx
+│   │   └── route.ts
+│   ├── layer.ts
+│   └── route.ts
+├── layer.ts
 ├── routes.gen.ts
-└── route.tsx
+└── route.ts
 ```
 
 ### Tailwind CSS Support
@@ -53,17 +51,32 @@ src/routes
 class names and serves the result, without a CSS file or additional packages:
 
 ```ts
+import { FileRouter, Start } from "effect-start"
 import { Tailwind } from "effect-start/tailwind"
 
 export default Start.pack(FileRouter.layer(), Tailwind.layer({ sources: ["src"] }))
+
+Start.runMain(import.meta)
 ```
 
 Then link the stylesheet in your layout:
 
-```tsx
-const tailwind = yield* Tailwind.Tailwind
+```ts
+import { h, Html, Route } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
-<link rel="stylesheet" href={tailwind.path} />
+export default Route.use(
+  Route.html(function* (_, next) {
+    const tailwind = yield* Tailwind.Tailwind
+    return [
+      Html.unsafe("<!doctype html>"),
+      h.html(
+        h.head(h.link.attrs({ rel: "stylesheet", href: tailwind.path })),
+        h.body(yield* next.html),
+      ),
+    ]
+  }),
+)
 ```
 
 #### Official Tailwind package
@@ -86,6 +99,6 @@ plugins = ["effect-start/tailwind"]
 
 Finally, include it in your `src/app.css`:
 
-```html
+```css
 @import "tailwindcss";
 ```

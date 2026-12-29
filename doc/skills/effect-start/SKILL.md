@@ -5,37 +5,19 @@ description: Setup Effect Start app, server, layers, bundles, and routing.
 
 A minimal Effect Start app looks like this:
 
-```tsx
+```ts
 import { Effect, Schema, Stream } from "effect"
-import {
-  Entity,
-  FileRouter, // file-based routing from `routes/` directory
-  Html, // render HTML from h() or JSX
-  Password,
-  Route, // define routes
-  Start, // setup Start app
-  Unique,
-} from "effect-start"
+import { Entity, FileRouter, h, Html, Password, Route, Start, Unique } from "effect-start"
 import * as RouteError from "effect-start/RouteError"
 
-// define map of routes
 const routes = Route.map({
-  // a middleware that applies to all routes under it
   "*": Route.use(
-    // only applies to HTML requests
     Route.html(function* (_ctx, next) {
-      return (
-        <html>
-          <head>
-            <title>App</title>
-          </head>
-          <body class="bg-black text-white">
-            <div>{yield* next.html}</div>
-          </body>
-        </html>
+      return h.html(
+        h.head(h.title("App")),
+        h.body.class("bg-black text-white").children(h.div(yield* next.html)),
       )
     }),
-    // wraps all JSON route that fail
     Route.json(function* (_ctx, next) {
       return yield* next.pipe(
         Effect.catch((e) =>
@@ -56,42 +38,36 @@ const routes = Route.map({
         Route.html(function* () {
           const todos = yield* Store.allTodos
 
-          return (
-            <div>
-              <div>Items</div>
-              <ul id="list">
-                {todos.map((todo) => (
-                  <TodoItem {...todo} />
-                ))}
-              </ul>
-              <form
-                action="/todos"
-                method="post"
-              >
-                <input
-                  name="text"
-                  type="text"
-                  required
-                />
-                <button type="submit">add</button>
-              </form>
-              <script>
-                {/* JSX <script /> accepts type-safe functions that are executed in the browser */}
-                {(window) => {
-                  const events = new EventSource(location.href)
+          return h.div(
+            h.div("Items"),
+            h.ul
+              .id("list")
+              .children(
+                todos.map((todo) =>
+                  h.li.id(`todo-${todo.id}`).children(todo.done ? h.s(todo.text) : todo.text),
+                ),
+              ),
+            h.form
+              .attrs({ action: "/todos", method: "post" })
+              .children(
+                h.input.attrs({ name: "text", type: "text", required: true }),
+                h.button.attr("type", "submit").children("add"),
+              ),
+            // h.script accepts a type-safe function that runs in the browser
+            h.script(() => {
+              const events = new EventSource(location.href)
 
-                  events.addEventListener("patch", (e) => {
-                    const [, mode, selector, html] = e.data.match(/^(\S+) (\S+)\n([\s\S]*)/)!
-                    const target = document.querySelector(selector)
+              events.addEventListener("patch", (e) => {
+                const [, mode, selector, html] = e.data.match(/^(\S+) (\S+)\n([\s\S]*)/)!
+                const target = document.querySelector(selector)
 
-                    target?.[mode]?.(document.createRange().createContextualFragment(html))
-                  })
-                }}
-              </script>
-            </div>
+                if (mode === "append" || mode === "replaceWith") {
+                  target?.[mode](document.createRange().createContextualFragment(html))
+                }
+              })
+            }),
           )
         }),
-        // stream server-sent events
         Route.sse(function* () {
           const store = yield* Store.Store
 
@@ -100,13 +76,16 @@ const routes = Route.map({
               event: "patch",
               data: [
                 e._tag === "Add" ? "append #list" : `replaceWith #todo-${e.todo.id}`,
-                Html.text(<TodoItem {...e.todo} />),
+                Html.text(
+                  h.li
+                    .id(`todo-${e.todo.id}`)
+                    .children(e.todo.done ? h.s(e.todo.text) : e.todo.text),
+                ),
               ],
             })),
           )
         }),
       ),
-      // POST form
       Route.post(
         Route.schemaBodyForm({
           text: Schema.String,
@@ -124,7 +103,6 @@ const routes = Route.map({
       ),
     ),
     "/:id/toggle": Route.post(
-      // type-safe parameters and payload
       Route.schemaPathParams({
         id: Schema.String,
       }),
@@ -134,7 +112,6 @@ const routes = Route.map({
       Route.json(function* (ctx) {
         const store = yield* Store.Store
 
-        // everything is typed!
         yield* store.toggle(ctx.pathParams.id, ctx.body.done)
 
         return { ok: true }
@@ -202,7 +179,6 @@ const todos = Route.make(
     }),
   ),
   Route.post(
-    // only describes the POST routes
     Route.describe({ audit: true }),
     Route.schemaBodyJson({ text: Schema.String }),
     Route.json(function* (ctx) {
@@ -219,11 +195,11 @@ in `routes/` directory:
 
 ```
 src/routes/
-  route.tsx               /
-  layer.tsx               middleware for descendants
+  route.ts                 /
+  layer.ts                 middleware for descendants
   users/[id]/route.ts      /users/:id
-  (pages)/about/route.tsx   /about
-  [[rest]]/route.tsx       /:rest*
+  (pages)/about/route.ts   /about
+  [[rest]]/route.ts        /:rest*
 ```
 
 Use `Route.link("/users/:id", { id: "123" })` to build URLs. It encodes path values and appends remaining parameters as a query string.
@@ -232,8 +208,9 @@ Use `Route.link("/users/:id", { id: "123" })` to build URLs. It encodes path val
 
 Effect Start comes with small Datastar fork
 
-```tsx
-import { Bundle } from "effect-start"
+```ts
+import { Schema, Stream } from "effect"
+import { Bundle, h, Html, Route, Start } from "effect-start"
 import { BunBundle } from "effect-start/bun"
 
 export default Start.pack(
@@ -242,42 +219,40 @@ export default Start.pack(
       "*": Route.use(
         Route.html(function* (_, next) {
           const bundle = yield* Bundle.Bundle
-          return (
-            <html>
-              <head>
-                <script
-                  type="module"
-                  src={bundle.resolve("effect-start/datastar")}
-                ></script>
-              </head>
-              <body>{yield* next.html}</body>
-            </html>
+          return h.html(
+            h.head(
+              h.script.attrs({ type: "module", src: bundle.resolve("effect-start/datastar") }),
+            ),
+            h.body(yield* next.html),
           )
         }),
       ),
       "/": Route.make(
         Route.get(
           Route.html(function* () {
-            return (
-              <div data-signals={{ draft: "" }}>
-                <ul id="messages"></ul>
-                <form
-                  data-on:submit={(e) => {
+            return h.div.attrs({ "data-signals": { draft: "" } }).children(
+              h.ul.id("messages"),
+              h.form
+                .attrs({
+                  "data-on:submit": (e) => {
                     e.preventDefault()
                     e.actions.post(location.href, { payload: { text: e.signals.draft } })
                     e.signals.draft = ""
-                  }}
-                >
-                  <input
-                    data-bind="draft"
-                    data-init={(e) => e.currentTarget.focus()}
-                  />
-                  <button data-attr:disabled={(e) => !e.signals.draft.trim()}>Send</button>
-                </form>
-                <small>
-                  <span data-text={(e) => e.signals.draft.length} /> characters
-                </small>
-              </div>
+                  },
+                })
+                .children(
+                  h.input.attrs({
+                    "data-bind": "draft",
+                    "data-init": (e) => e.currentTarget.focus(),
+                  }),
+                  h.button
+                    .attrs({ "data-attr:disabled": (e) => !String(e.signals.draft).trim() })
+                    .children("Send"),
+                ),
+              h.small(
+                h.span.attrs({ "data-text": (e) => String(e.signals.draft).length }),
+                " characters",
+              ),
             )
           }),
         ),
@@ -289,7 +264,7 @@ export default Start.pack(
               data: [
                 "selector #messages",
                 "mode append",
-                `elements ${Html.text(<li>{ctx.body.text}</li>)}`,
+                `elements ${Html.text(h.li(ctx.body.text)).replace(/\r\n?|\n/g, "\nelements ")}`,
               ],
             }),
           ),
@@ -299,48 +274,35 @@ export default Start.pack(
   ),
   BunBundle.layer({ entrypoints: ["effect-start/datastar"] }),
 )
+
+Start.runMain(import.meta)
 ```
 
 ## Tailwind CSS
 
-Install `tailwindcss` package to use integration with Effect Start:
-
-```tsx
-import { TailwindPlugin } from "effect-start/tailwind"
+```ts
+import { h, Route, Start } from "effect-start"
+import { Tailwind } from "effect-start/tailwind"
 
 export default Start.pack(
   Route.layer(
     Route.map({
       "*": Route.use(
         Route.html(function* (_, next) {
-          const bundle = yield* Bundle.Bundle
-          return (
-            <html>
-              <head>
-                <link
-                  rel="stylesheet"
-                  href={bundle.resolve("./app.css")}
-                />
-              </head>
-              <body>{yield* next.html}</body>
-            </html>
+          const tailwind = yield* Tailwind.Tailwind
+          return h.html(
+            h.head(h.link.attrs({ rel: "stylesheet", href: tailwind.path })),
+            h.body(yield* next.html),
           )
         }),
       ),
+      "/": Route.get(Route.html(h.p.class("font-bold").children("Hello"))),
     }),
   ),
-  BunBundle.layer({
-    entrypoints: [import.meta.resolve("./app.css")],
-    plugins: [TailwindPlugin.make()],
-  }),
+  Tailwind.layer(),
 )
-```
 
-In `app.css`:
-
-```css
-// enable tailwind and scan for classes in this directory
-@import "tailwindcss" source(".");
+Start.runMain(import.meta)
 ```
 
 ## Oxlint

@@ -1,12 +1,14 @@
-import type { Writable } from "node:stream"
-/** Ported from effect@4.0.0-rc.112. */
+import { finished, type Writable } from "node:stream"
+/** Ported from @effect/platform-node-shared@4.2.2. */
 import type * as Arr from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Channel from "effect/Channel"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Function from "effect/Function"
 import * as Pull from "effect/Pull"
 import * as Sink from "effect/Sink"
+import { destroyStream } from "./stream.ts"
 
 export const fromWritable = <E, A = Uint8Array | string>(options: {
   readonly evaluate: Function.LazyArg<Writable | NodeJS.WritableStream>
@@ -24,7 +26,30 @@ export const fromWritableChannel = <IE, E, A = Uint8Array | string>(options: {
 }): Channel.Channel<never, IE | E, void, Arr.NonEmptyReadonlyArray<A>, IE> =>
   Channel.fromTransform((pull: Pull.Pull<Arr.NonEmptyReadonlyArray<A>, IE, unknown>) => {
     const writable = options.evaluate() as Writable
-    return Effect.succeed(pullIntoWritable({ ...options, writable, pull }))
+    const write = pullIntoWritable({ ...options, writable, pull })
+    return Effect.succeed(
+      options.endOnDone === false
+        ? write
+        : Effect.onError(write, (cause) =>
+            Pull.isDoneCause(cause) ? Effect.void : releaseWritable(writable),
+          ),
+    )
+  })
+
+// Destroy the writable and wait for destruction to settle, keeping any
+// destruction error handled.
+const releaseWritable = (writable: Writable): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    const onDestroyed = () => resume(Effect.void)
+    if (writable.closed) {
+      // Destruction may be complete with its error still queued.
+      const cleanup = finished(writable, { readable: false }, () => {
+        cleanup()
+        onDestroyed()
+      })
+    } else {
+      destroyStream(writable, Function.constVoid, onDestroyed)
+    }
   })
 
 export const pullIntoWritable = <A, IE, E>(options: {
@@ -34,39 +59,118 @@ export const pullIntoWritable = <A, IE, E>(options: {
   readonly endOnDone?: boolean | undefined
   readonly encoding?: BufferEncoding | undefined
 }): Pull.Pull<never, IE | E, unknown> =>
-  options.pull.pipe(
-    Effect.flatMap((chunk) => {
-      let i = 0
-      return Effect.callback<void, E>(function loop(resume) {
-        for (; i < chunk.length;) {
-          const success = options.writable.write(chunk[i++], options.encoding as BufferEncoding)
-          if (!success) {
-            options.writable.once("drain", () => loop.call(this, resume))
-            return
+  Effect.withFiber((fiber) => {
+    const dispatcher = fiber.currentDispatcher
+    const completion = Deferred.makeUnsafe<void>()
+    const failure = Deferred.makeUnsafe<never, E>()
+    const onError = (error: unknown) =>
+      Deferred.doneUnsafe(
+        failure,
+        Effect.failSync(() => options.onError(error)),
+      )
+    let flushed: Deferred.Deferred<void> | undefined
+    let pendingWrites = 0
+    let errorEmitted = false
+    const onStreamError = (error: unknown) => {
+      errorEmitted = true
+      onError(error)
+    }
+    // finished() only reports once, so keep listening for errors from writes
+    // made after the writable has finished.
+    options.writable.on("error", onStreamError)
+    const cleanup = finished(options.writable, { readable: false }, (error) => {
+      if (error) {
+        onError(error)
+      } else {
+        Deferred.doneUnsafe(completion, Effect.void)
+      }
+    })
+    return options.pull.pipe(
+      Effect.flatMap((chunk) => {
+        let i = 0
+        return Effect.callback<void, E>((resume) => {
+          let cancelled = false
+          // Let Node finish auto-destruction before attempting another write.
+          const onFinish = () => dispatcher.scheduleTask(loop, 0)
+          const loop = () => {
+            options.writable.off("drain", loop)
+            options.writable.off("finish", onFinish)
+            for (; i < chunk.length;) {
+              if (cancelled) {
+                return
+              }
+              pendingWrites++
+              const success = options.writable.write(
+                chunk[i++],
+                options.encoding as BufferEncoding,
+                (error) => {
+                  if (!error) {
+                    if (--pendingWrites === 0 && flushed) Deferred.doneUnsafe(flushed, Effect.void)
+                    return
+                  }
+                  if (options.writable.closed) {
+                    // Closed streams can reject writes through the callback only;
+                    // there is no pending destruction to wait for.
+                    onError(error)
+                  } else {
+                    // Let Node initiate auto-destruction before failure cleanup
+                    // checks whether an error event is still pending.
+                    dispatcher.scheduleTask(() => onError(error), 0)
+                  }
+                },
+              )
+              if (!success) {
+                if (!cancelled) {
+                  options.writable.once("drain", loop)
+                  // A normally finished writable will never emit drain. Resume
+                  // the loop so any remaining writes can report their errors.
+                  options.writable.once("finish", onFinish)
+                }
+                return
+              }
+            }
+            if (!cancelled) {
+              resume(Effect.void)
+            }
           }
-        }
-        resume(Effect.void)
-      })
-    }),
-    Effect.forever({ disableYield: true }),
-    Effect.raceFirst(
-      Effect.callback<never, E>((resume) => {
-        const onError = (error: unknown) => resume(Effect.fail(options.onError(error)))
-        options.writable.once("error", onError)
-        return Effect.sync(() => {
-          options.writable.off("error", onError)
-        })
-      }),
-    ),
-    options.endOnDone !== false
-      ? Pull.catchDone((_) => {
-          if ("closed" in options.writable && options.writable.closed) {
-            return Cause.done(_)
-          }
-          return Effect.callback<never, E | Cause.Done<unknown>>((resume) => {
-            options.writable.once("finish", () => resume(Cause.done(_)))
-            options.writable.end()
+          loop()
+          return Effect.sync(() => {
+            cancelled = true
+            options.writable.off("drain", loop)
+            options.writable.off("finish", onFinish)
           })
         })
-      : Function.identity,
-  )
+      }),
+      Effect.forever({ disableYield: true }),
+      options.endOnDone !== false
+        ? Pull.catchDone((_) => {
+            options.writable.end()
+            return Effect.andThen(Deferred.await(completion), Cause.done(_))
+          })
+        : Pull.catchDone((_) => {
+            if (pendingWrites === 0) return Cause.done(_)
+            flushed = Deferred.makeUnsafe<void>()
+            return Effect.andThen(Deferred.await(flushed), Cause.done(_))
+          }),
+      Effect.raceFirst(Deferred.await(failure)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          cleanup()
+          const removeErrorListener = () => {
+            options.writable.off("error", onStreamError)
+            options.writable.off("error", removeErrorListener)
+            options.writable.off("close", removeErrorListener)
+          }
+          if (options.writable.errored && !options.writable.closed && !errorEmitted) {
+            // A write callback can fail before asynchronous _destroy completes.
+            // Keep handling Node's pending error until it is emitted (or closed),
+            // without delaying failure for callback-only errors on closed streams.
+            options.writable.once("error", removeErrorListener)
+            options.writable.once("close", removeErrorListener)
+          } else {
+            removeErrorListener()
+          }
+        }),
+      ),
+    )
+  })

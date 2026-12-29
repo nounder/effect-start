@@ -1,9 +1,9 @@
+/** Ported from @effect/platform-node-shared@4.2.2. */
 import * as Crypto from "node:crypto"
 import * as NFS from "node:fs"
 import * as OS from "node:os"
 import * as Path from "node:path"
-/** Ported from effect@4.0.0-rc.112. */
-import * as BigInt from "effect/BigInt"
+import * as BI from "effect/BigInt"
 import * as ByteSize from "effect/ByteSize"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
@@ -22,15 +22,30 @@ const handleBadArgument = (method: string) => (err: unknown) =>
     description: (err as Error).message ?? String(err),
   })
 
+const bigintToNumber = (value: bigint, field: string): number => {
+  const number = Number(value)
+  if (!Number.isSafeInteger(number)) {
+    throw new RangeError(`${field} exceeds the safe integer range: ${value}`)
+  }
+  return number
+}
+
 const bigintToNumberOption = (value: bigint | undefined): Option.Option<number> =>
-  Option.flatMap(Option.fromNullishOr(value), BigInt.toNumber)
+  Option.flatMap(Option.fromNullishOr(value), BI.toNumber)
 
 // Node fills bigint stats from a BigInt64Array, so unsigned 64-bit values such
 // as dev_t and ino_t at or above 2^63 are reported as negative.
-const toUint64 = (value: bigint): bigint => globalThis.BigInt.asUintN(64, value)
+const toUint64 = (value: bigint): bigint => BigInt.asUintN(64, value)
 
 const toUint64Option = (value: bigint | undefined): Option.Option<bigint> =>
   Option.map(Option.fromNullishOr(value), toUint64)
+
+// fs.write ignores bigint positions.
+const positionToNumber = (position: bigint, method: string) =>
+  Effect.try({
+    try: () => bigintToNumber(position, "position"),
+    catch: handleBadArgument(method),
+  })
 
 const access = ((): FileSystem.FileSystem["access"] => {
   const nodeAccess = Effect.effectify(
@@ -60,6 +75,7 @@ const copy = ((): FileSystem.FileSystem["copy"] => {
     nodeCp(fromPath, toPath, {
       force: options?.overwrite ?? false,
       preserveTimestamps: options?.preserveTimestamps ?? false,
+      verbatimSymlinks: true,
       recursive: true,
     })
 })()
@@ -89,19 +105,6 @@ const chown = (() => {
     handleBadArgument("chown"),
   )
   return (path: string, uid: number, gid: number) => nodeChown(path, uid, gid)
-})()
-
-const glob = ((): FileSystem.FileSystem["glob"] => {
-  const nodeGlob = Effect.effectify(
-    NFS.glob,
-    handleErrnoException("FileSystem", "glob"),
-    handleBadArgument("glob"),
-  )
-  return (pattern: string, options) =>
-    nodeGlob(pattern, {
-      cwd: options?.root,
-      exclude: options?.exclude,
-    })
 })()
 
 const link = (() => {
@@ -143,15 +146,38 @@ const makeTempDirectoryFactory = (method: string): FileSystem.FileSystem["makeTe
 }
 const makeTempDirectory = makeTempDirectoryFactory("makeTempDirectory")
 
+const isEisdir = (error: Error.PlatformError) =>
+  (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "ERR_FS_EISDIR"
+
 const removeFactory = (method: string): FileSystem.FileSystem["remove"] => {
   const nodeRm = Effect.effectify(
     NFS.rm,
     handleErrnoException("FileSystem", method),
     handleBadArgument(method),
   )
-  return (path, options) =>
-    nodeRm(path, { recursive: options?.recursive ?? false, force: options?.force ?? false })
+  const nodeRmdir = Effect.effectify(
+    NFS.rmdir,
+    handleErrnoException("FileSystem", method),
+    handleBadArgument(method),
+  )
+  return (path, options) => {
+    const force = options?.force ?? false
+    const effect = nodeRm(path, { recursive: options?.recursive ?? false, force })
+    if (options?.recursive) return effect
+    // `rm` rejects all directories; `rmdir` atomically removes only empty ones
+    return Effect.catchIf(effect, isEisdir, () => {
+      const rmdir = nodeRmdir(path)
+      return force
+        ? Effect.catchIf(
+            rmdir,
+            (error) => error.reason._tag === "NotFound",
+            () => Effect.void,
+          )
+        : rmdir
+    })
+  }
 }
+
 const remove = removeFactory("remove")
 
 const makeTempDirectoryScoped = ((): FileSystem.FileSystem["makeTempDirectoryScoped"] => {
@@ -159,9 +185,51 @@ const makeTempDirectoryScoped = ((): FileSystem.FileSystem["makeTempDirectorySco
   const removeDirectory = removeFactory("makeTempDirectoryScoped")
   return (options) =>
     Effect.acquireRelease(makeDirectory(options), (directory) =>
-      Effect.orDie(removeDirectory(directory, { recursive: true })),
+      Effect.orDie(removeDirectory(directory, { recursive: true, force: true })),
     )
 })()
+
+const openFlagBits = (flag: FileSystem.OpenFlag): number => {
+  const { O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY } = NFS.constants
+  switch (flag) {
+    case "r":
+      return O_RDONLY
+    case "r+":
+      return O_RDWR
+    case "w":
+      return O_TRUNC | O_CREAT | O_WRONLY
+    case "wx":
+      return O_TRUNC | O_CREAT | O_WRONLY | O_EXCL
+    case "w+":
+      return O_TRUNC | O_CREAT | O_RDWR
+    case "wx+":
+      return O_TRUNC | O_CREAT | O_RDWR | O_EXCL
+    case "a":
+      return O_APPEND | O_CREAT | O_WRONLY
+    case "ax":
+      return O_APPEND | O_CREAT | O_WRONLY | O_EXCL
+    case "a+":
+      return O_APPEND | O_CREAT | O_RDWR
+    case "ax+":
+      return O_APPEND | O_CREAT | O_RDWR | O_EXCL
+  }
+}
+
+// Reject unsupported platforms: libuv silently ignores unknown flags on Windows.
+const noFollowFlags = (method: string, flag: FileSystem.OpenFlag) =>
+  Effect.suspend(() => {
+    const { O_NOFOLLOW } = NFS.constants
+    if (process.platform === "win32" || typeof O_NOFOLLOW !== "number" || O_NOFOLLOW === 0) {
+      return Effect.fail(
+        Error.badArgument({
+          module: "FileSystem",
+          method,
+          description: "noFollow is not supported on this platform",
+        }),
+      )
+    }
+    return Effect.succeed(openFlagBits(flag) | O_NOFOLLOW)
+  })
 
 const openFactory = (method: string): FileSystem.FileSystem["open"] => {
   const nodeOpen = Effect.effectify(
@@ -177,13 +245,28 @@ const openFactory = (method: string): FileSystem.FileSystem["open"] => {
 
   return (path, options) =>
     Function.pipe(
-      Effect.acquireRelease(nodeOpen(path, options?.flag ?? "r", options?.mode), (fd) =>
-        Effect.orDie(nodeClose(fd)),
+      Effect.acquireRelease(
+        options?.noFollow === true
+          ? Effect.flatMap(noFollowFlags(method, options.flag ?? "r"), (flags) =>
+              nodeOpen(path, flags, options.mode),
+            )
+          : nodeOpen(path, options?.flag ?? "r", options?.mode),
+        (fd) => Effect.orDie(nodeClose(fd)),
       ),
       Effect.map((fd) => makeFile(fd, options?.flag?.startsWith("a") ?? false)),
     )
 }
 const open = openFactory("open")
+
+const isEspipe = (error: Error.PlatformError) =>
+  (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "ESPIPE"
+
+const negativePosition = (method: string) =>
+  Error.badArgument({
+    module: "FileSystem",
+    method,
+    description: "Cannot read before the start of the file",
+  })
 
 const makeFile = (() => {
   const nodeReadFactory = (method: string) =>
@@ -211,12 +294,16 @@ const makeFile = (() => {
     handleBadArgument("sync"),
   )
 
-  const nodeWriteFactory = (method: string) =>
-    Effect.effectify(
+  const nodeWriteFactory = (method: string) => {
+    const write = Effect.effectify(
       NFS.write,
       handleErrnoException("FileSystem", method),
       handleBadArgument(method),
     )
+    // Bun ignores `position` unless `offset` and `length` are given explicitly.
+    return (fd: number, buffer: Uint8Array, position: number | undefined) =>
+      write(fd, buffer, 0, buffer.length, position)
+  }
   const nodeWrite = nodeWriteFactory("write")
   const nodeWriteAll = nodeWriteFactory("writeAll")
 
@@ -225,7 +312,8 @@ const makeFile = (() => {
     readonly fd: number
     private readonly append: boolean
 
-    private position: bigint = globalThis.BigInt(0)
+    private position: bigint = BigInt(0)
+    private sequential = false
 
     constructor(fd: number, append: boolean) {
       this[FileSystem.FileTypeId] = FileSystem.FileTypeId
@@ -234,63 +322,116 @@ const makeFile = (() => {
     }
 
     get stat() {
-      return Effect.flatMap(nodeStat(this.fd, { bigint: true }), (stat) => makeFileInfo(stat))
+      return Effect.flatMap(nodeStat(this.fd, { bigint: true }), makeFileInfo)
     }
 
     get sync() {
       return nodeSync(this.fd)
     }
 
-    seek(offset: bigint, from: FileSystem.SeekMode) {
-      return Effect.sync(() => {
-        if (from === "start") {
-          this.position = offset
-        } else if (from === "current") {
-          this.position = this.position + offset
+    // Runs one read or write at the cursor, then advances it. If the descriptor
+    // rejects positioned I/O with ESPIPE (pipes, sockets, terminals), retry
+    // sequentially and stay sequential for this handle.
+    private atCursor(
+      f: (position: bigint | null) => Effect.Effect<number, Error.PlatformError>,
+    ): Effect.Effect<number, Error.PlatformError> {
+      return Effect.suspend(() => {
+        if (this.sequential) {
+          return f(null)
         }
-
-        return this.position
-      })
-    }
-
-    read(buffer: Uint8Array) {
-      return Effect.suspend(() => {
         const position = this.position
-        return Effect.map(nodeRead(this.fd, { buffer, position }), (bytesRead) => {
-          this.position = position + globalThis.BigInt(bytesRead)
-          return bytesRead
-        })
-      })
-    }
-
-    readAlloc(size: number) {
-      return Effect.suspend(() => {
-        const buffer = Buffer.allocUnsafeSlow(size)
-        const position = this.position
-        return Effect.map(
-          nodeReadAlloc(this.fd, { buffer, position }),
-          (bytesRead): Option.Option<Buffer> => {
-            if (bytesRead === 0) {
-              return Option.none()
-            }
-
-            this.position = position + globalThis.BigInt(bytesRead)
-            if (bytesRead === size) {
-              return Option.some(buffer)
-            }
-
-            const dst = Buffer.allocUnsafeSlow(bytesRead)
-            buffer.copy(dst, 0, 0, bytesRead)
-            return Option.some(dst)
+        return Effect.catchIf(
+          Effect.map(f(position), (bytes) => {
+            this.position = position + BigInt(bytes)
+            return bytes
+          }),
+          isEspipe,
+          () => {
+            this.sequential = true
+            return f(null)
           },
         )
       })
     }
 
+    private writeOnce(method: string, write: typeof nodeWrite, buffer: Uint8Array) {
+      return this.append
+        ? Effect.suspend(() => write(this.fd, buffer, undefined))
+        : this.atCursor((position) =>
+            position === null
+              ? write(this.fd, buffer, undefined)
+              : Effect.flatMap(positionToNumber(position, method), (position) =>
+                  write(this.fd, buffer, position),
+                ),
+          )
+    }
+
+    seek(offset: bigint, from: FileSystem.SeekMode) {
+      return Effect.suspend(() => {
+        const position = from === "start" ? offset : this.position + offset
+        if (position < BigInt(0)) {
+          return Effect.fail(
+            Error.badArgument({
+              module: "FileSystem",
+              method: "seek",
+              description: "Cannot seek before the start of the file",
+            }),
+          )
+        }
+        this.position = position
+        return Effect.succeed(position)
+      })
+    }
+
+    read(buffer: Uint8Array, options?: FileSystem.File.ReadOptions) {
+      return Effect.suspend(() => {
+        const explicit = options?.position
+        if (explicit === undefined) {
+          return this.atCursor((position) => nodeRead(this.fd, { buffer, position }))
+        }
+        return explicit < BigInt(0)
+          ? Effect.fail(negativePosition("read"))
+          : nodeRead(this.fd, { buffer, position: explicit })
+      })
+    }
+
+    readAlloc(size: number, options?: FileSystem.File.ReadOptions) {
+      return Effect.suspend(() => {
+        try {
+          if (!Number.isInteger(size) || size < 0) {
+            throw new RangeError("size must be a non-negative integer")
+          }
+          const explicit = options?.position
+          if (explicit !== undefined && explicit < BigInt(0)) {
+            return Effect.fail(negativePosition("readAlloc"))
+          }
+          const buffer = Buffer.allocUnsafeSlow(size)
+          const read = (position: bigint | null) => nodeReadAlloc(this.fd, { buffer, position })
+          return Effect.map(
+            explicit === undefined ? this.atCursor(read) : read(explicit),
+            (bytesRead): Option.Option<Buffer> => {
+              if (bytesRead === 0) {
+                return Option.none()
+              }
+              if (bytesRead === size) {
+                return Option.some(buffer)
+              }
+
+              const dst = Buffer.allocUnsafeSlow(bytesRead)
+              buffer.copy(dst, 0, 0, bytesRead)
+              return Option.some(dst)
+            },
+          )
+        } catch (cause) {
+          return Effect.fail(handleBadArgument("readAlloc")(cause))
+        }
+      })
+    }
+
     truncate(length?: number) {
-      return Effect.map(nodeTruncate(this.fd, length ? Number(length) : undefined), () => {
+      return Effect.map(nodeTruncate(this.fd, length || undefined), () => {
         if (!this.append) {
-          const len = globalThis.BigInt(length ?? 0)
+          const len = BigInt(length ?? 0)
           if (this.position > len) {
             this.position = len
           }
@@ -299,64 +440,31 @@ const makeFile = (() => {
     }
 
     write(buffer: Uint8Array) {
-      return Effect.suspend(() => {
-        const position = this.position
-        return Effect.map(
-          nodeWrite(
-            this.fd,
-            buffer,
-            undefined,
-            undefined,
-            this.append ? undefined : Number(position),
-          ),
-          (bytesWritten) => {
-            if (!this.append) {
-              this.position = position + globalThis.BigInt(bytesWritten)
-            }
-            return bytesWritten
-          },
-        )
-      })
+      return this.writeOnce("write", nodeWrite, buffer)
     }
 
     private writeAllChunk(buffer: Uint8Array): Effect.Effect<void, Error.PlatformError> {
-      return Effect.suspend(() => {
-        const position = this.position
-        return Effect.flatMap(
-          nodeWriteAll(
-            this.fd,
-            buffer,
-            undefined,
-            undefined,
-            this.append ? undefined : Number(position),
-          ),
-          (bytesWritten) => {
-            if (bytesWritten === 0) {
-              return Effect.fail(
-                Error.systemError({
-                  module: "FileSystem",
-                  method: "writeAll",
-                  _tag: "WriteZero",
-                  pathOrDescriptor: this.fd,
-                  description: "write returned 0 bytes written",
-                }),
-              )
-            }
-
-            if (!this.append) {
-              this.position = position + globalThis.BigInt(bytesWritten)
-            }
-
-            return bytesWritten < buffer.length
-              ? this.writeAllChunk(buffer.subarray(bytesWritten))
-              : Effect.void
-          },
-        )
+      // Recurse outside `writeOnce` so an ESPIPE retry only repeats the failed chunk.
+      return Effect.flatMap(this.writeOnce("writeAll", nodeWriteAll, buffer), (bytesWritten) => {
+        if (bytesWritten === 0) {
+          return Effect.fail(
+            Error.systemError({
+              module: "FileSystem",
+              method: "writeAll",
+              _tag: "WriteZero",
+              pathOrDescriptor: this.fd,
+              description: "write returned 0 bytes written",
+            }),
+          )
+        }
+        return bytesWritten < buffer.length
+          ? this.writeAllChunk(buffer.subarray(bytesWritten))
+          : Effect.void
       })
     }
 
     writeAll(buffer: Uint8Array) {
-      return this.writeAllChunk(buffer)
+      return buffer.length === 0 ? Effect.void : this.writeAllChunk(buffer)
     }
   }
 
@@ -380,7 +488,7 @@ const makeTempFileScoped = ((): FileSystem.FileSystem["makeTempFileScoped"] => {
   const removeDirectory = removeFactory("makeTempFileScoped")
   return (options) =>
     Effect.acquireRelease(makeFile(options), (file) =>
-      Effect.orDie(removeDirectory(Path.dirname(file), { recursive: true })),
+      Effect.orDie(removeDirectory(Path.dirname(file), { recursive: true, force: true })),
     )
 })()
 
@@ -399,7 +507,12 @@ const readDirectoryEntries = (path: string) =>
         path,
       ]),
   }).pipe(
-    Effect.map((entries) => entries.map((entry) => ({ name: entry.name, type: fileType(entry) }))),
+    Effect.map((entries) =>
+      entries.map((entry): FileSystem.DirectoryEntry => ({
+        name: entry.name,
+        type: fileType(entry),
+      })),
+    ),
   )
 
 const readFile = (path: string) =>
@@ -428,7 +541,7 @@ const readLink = (() => {
 
 const realPath = (() => {
   const nodeRealPath = Effect.effectify(
-    NFS.realpath,
+    process.platform === "win32" ? NFS.realpath.native : NFS.realpath,
     handleErrnoException("FileSystem", "realPath"),
     handleBadArgument("realPath"),
   )
@@ -466,32 +579,25 @@ const makeFileInfo = (
   method = "stat",
 ): Effect.Effect<FileSystem.File.Info, Error.PlatformError> =>
   Effect.try({
-    try: (): FileSystem.File.Info => {
-      const mode = Number(stat.mode)
-      if (!Number.isSafeInteger(mode)) {
-        throw new RangeError(`mode exceeds the safe integer range: ${stat.mode}`)
-      }
-      return {
-        type: fileType(stat),
-        mtime: Option.fromNullishOr(stat.mtime),
-        atime: Option.fromNullishOr(stat.atime),
-        birthtime: Option.fromNullishOr(stat.birthtime),
-        dev: toUint64(stat.dev),
-        rdev: toUint64Option(stat.rdev),
-        ino: toUint64Option(stat.ino),
-        mode,
-        nlink: toUint64Option(stat.nlink),
-        uid: bigintToNumberOption(stat.uid),
-        gid: bigintToNumberOption(stat.gid),
-        size: ByteSize.bytes(stat.size),
-        blksize:
-          stat.blksize !== undefined ? Option.some(ByteSize.bytes(stat.blksize)) : Option.none(),
-        blocks: Option.fromNullishOr(stat.blocks),
-      }
-    },
+    try: (): FileSystem.File.Info => ({
+      type: fileType(stat),
+      mtime: Option.fromNullishOr(stat.mtime),
+      atime: Option.fromNullishOr(stat.atime),
+      birthtime: Option.fromNullishOr(stat.birthtime),
+      dev: toUint64(stat.dev),
+      rdev: toUint64Option(stat.rdev),
+      ino: toUint64Option(stat.ino),
+      mode: bigintToNumber(stat.mode, "mode"),
+      nlink: toUint64Option(stat.nlink),
+      uid: bigintToNumberOption(stat.uid),
+      gid: bigintToNumberOption(stat.gid),
+      size: ByteSize.bytes(stat.size),
+      blksize:
+        stat.blksize !== undefined ? Option.some(ByteSize.bytes(stat.blksize)) : Option.none(),
+      blocks: Option.fromNullishOr(stat.blocks),
+    }),
     catch: handleBadArgument(method),
   })
-
 const statFactory = (method: string, nodeStatFn: typeof NFS.stat) => {
   const nodeStat = Effect.effectify(
     nodeStatFn,
@@ -519,8 +625,7 @@ const truncate = (() => {
     handleErrnoException("FileSystem", "truncate"),
     handleBadArgument("truncate"),
   )
-  return (path: string, length?: number) =>
-    nodeTruncate(path, length !== undefined ? Number(length) : undefined)
+  return (path: string, length?: number) => nodeTruncate(path, length)
 })()
 
 const utimes = (() => {
@@ -533,10 +638,11 @@ const utimes = (() => {
     nodeUtimes(path, atime, mtime)
 })()
 
-const watchNode = (path: string, options?: FileSystem.WatchOptions) =>
+const watchNode = (path: string, info: FileSystem.File.Info, options?: FileSystem.WatchOptions) =>
   Stream.callback<FileSystem.WatchEvent, Error.PlatformError>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
+        const directory = info.type === "Directory" ? path : Path.dirname(path)
         const watcher = NFS.watch(
           path,
           {
@@ -547,7 +653,7 @@ const watchNode = (path: string, options?: FileSystem.WatchOptions) =>
             switch (event) {
               case "rename": {
                 Effect.runFork(
-                  Effect.matchEffect(stat(path), {
+                  Effect.matchEffect(stat(Path.resolve(directory, path)), {
                     onSuccess: (_) => Queue.offer(queue, { _tag: "Create", path }),
                     onFailure: (_) => Queue.offer(queue, { _tag: "Remove", path }),
                   }),
@@ -581,7 +687,7 @@ const watchNode = (path: string, options?: FileSystem.WatchOptions) =>
         return watcher
       }),
       (watcher) => Effect.sync(() => watcher.close()),
-    ),
+    ).pipe(Effect.tap(() => Effect.sync(() => options?.onReady?.()))),
   )
 
 const watch = (
@@ -589,11 +695,11 @@ const watch = (
   path: string,
   options?: FileSystem.WatchOptions,
 ) =>
-  stat(path).pipe(
-    Effect.map((stat) =>
-      backend.pipe(
+  Effect.all([stat(path), Effect.serviceOption(FileSystem.WatchBackend)]).pipe(
+    Effect.map(([stat, callerBackend]) =>
+      Option.orElse(callerBackend, () => backend).pipe(
         Option.flatMap((_) => _.register(path, stat, options)),
-        Option.getOrElse(() => watchNode(path, options)),
+        Option.getOrElse(() => watchNode(path, stat, options)),
       ),
     ),
     Stream.unwrap,
@@ -623,16 +729,13 @@ const writeFile: FileSystem.FileSystem["writeFile"] = (path, data, options) =>
     }
   })
 
-const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend), (backend) => {
-  // Effect 4.0 takes `glob` from the implementation. 4.1 derives its own and rejects the key in an
-  // object literal, so the implementation is passed as a value.
-  const implementation = {
+const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend), (backend) =>
+  FileSystem.make({
     access,
     chmod,
     chown,
     copy,
     copyFile,
-    glob,
     link,
     lstat,
     makeDirectory,
@@ -652,17 +755,18 @@ const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend),
     symlink,
     truncate,
     utimes,
-    watch: (path: string, options?: FileSystem.WatchOptions) => watch(backend, path, options),
+    watch(path, options) {
+      return watch(backend, path, options)
+    },
     writeFile,
-  }
-  return FileSystem.make(implementation)
-})
+  }),
+)
 
 export const layer: Layer.Layer<FileSystem.FileSystem> = Layer.effect(FileSystem.FileSystem)(
   makeFileSystem,
 )
 
-export function handleErrnoException(module: string, method: string) {
+export function handleErrnoException(module: Error.SystemError["module"], method: string) {
   return function (
     err: NodeJS.ErrnoException,
     [path]: [path: NFS.PathLike | number | string | ReadonlyArray<string>, ...args: Array<unknown>],
@@ -674,6 +778,7 @@ export function handleErrnoException(module: string, method: string) {
         reason = "NotFound"
         break
       case "EACCES":
+      case "EPERM":
         reason = "PermissionDenied"
         break
       case "EEXIST":
@@ -683,6 +788,9 @@ export function handleErrnoException(module: string, method: string) {
       case "ENOTDIR":
       case "ELOOP":
         reason = "BadResource"
+        break
+      case "ENOTEMPTY":
+        reason = "DirectoryNotEmpty"
         break
       case "EBUSY":
         reason = "Busy"

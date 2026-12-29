@@ -28,6 +28,16 @@ const containsNone = (set: Set<string>, names: ReadonlyArray<string>) => {
 }
 
 test.describe(`${TailwindScanner.extractClassNames.name}`, () => {
+  test.it("scans builder classes, conditional tokens and attributes", () => {
+    const source = `h.div.class("flex", active && "text-blue-600").children(
+      h.p.class("font-bold").children("Hello"),
+      h.button.attrs({ class: "px-4", "data-class:opacity-50": "$saving" })
+    )`
+    const result = TailwindScanner.extractClassNames(source)
+
+    containsAll(result, ["flex", "text-blue-600", "font-bold", "px-4", "opacity-50"])
+  })
+
   test.it("Basic HTML class attributes", () => {
     const source = `<div class="bg-red-500 text-white">Hello</div>`
     const result = TailwindScanner.extractClassNames(source)
