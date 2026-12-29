@@ -21,6 +21,51 @@ test.describe("NodeFileSystem", () => {
     }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped, Effect.runPromise),
   )
 
+  test.it("removes empty directories but preserves nonempty ones without recursive", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const root = yield* fs.makeTempDirectoryScoped()
+      const path = NPath.join(root, "child")
+      yield* fs.writeFileString(path, "keep")
+
+      test.expect(yield* Effect.flip(fs.remove(root))).toMatchObject({
+        reason: { _tag: "DirectoryNotEmpty" },
+      })
+      test.expect(yield* fs.readFileString(path)).toBe("keep")
+      yield* fs.remove(path)
+      yield* fs.remove(root)
+      test.expect(yield* fs.exists(root)).toBe(false)
+    }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped, Effect.runPromise),
+  )
+
+  test.it.skipIf(process.platform === "win32")("honors noFollow before truncating a file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const root = yield* fs.makeTempDirectoryScoped()
+      const path = NPath.join(root, "file")
+      const link = NPath.join(root, "link")
+      yield* fs.writeFileString(path, "keep")
+      yield* fs.symlink(path, link)
+
+      test.expect(yield* Effect.flip(fs.open(link, { flag: "w", noFollow: true }))).toMatchObject({
+        reason: { _tag: "BadResource" },
+      })
+      test.expect(yield* fs.readFileString(path)).toBe("keep")
+    }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped, Effect.runPromise),
+  )
+
+  test.it("rejects unsafe write positions instead of silently rounding them", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const file = yield* fs.open(yield* fs.makeTempFileScoped(), { flag: "w" })
+      yield* file.seek(2n ** 53n + 1n, "start")
+
+      test.expect(yield* Effect.flip(file.write(new Uint8Array([1])))).toMatchObject({
+        reason: { _tag: "BadArgument" },
+      })
+    }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped, Effect.runPromise),
+  )
+
   test.it("reads at explicit positions without moving the file cursor", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

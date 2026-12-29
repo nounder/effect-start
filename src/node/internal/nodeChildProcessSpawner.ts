@@ -1,5 +1,5 @@
 import type * as NodeChildProcess from "node:child_process"
-/** Ported from effect@4.0.0-rc.112. */
+/** Ported from @effect/platform-node-shared@4.2.2. */
 import type * as ChildProcess from "effect/process/ChildProcess"
 
 export const buildSpawnOptions = (

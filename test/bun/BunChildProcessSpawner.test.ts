@@ -58,6 +58,30 @@ test.describe("BunChildProcessSpawner export", () => {
     test.expect(output).toBe("HELLO")
   })
 
+  test.it("writes to the first stage of a pipeline and reads from the last", () =>
+    Effect.gen(function* () {
+      const handle = yield* ChildProcess.make("cat", { stdin: "pipe" }).pipe(
+        ChildProcess.pipeTo(ChildProcess.make("tr", ["a-z", "A-Z"])),
+      )
+      yield* Stream.run(Stream.make(new TextEncoder().encode("hello")), handle.stdin)
+
+      test.expect(yield* text(handle.stdout)).toBe("HELLO")
+      test.expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+    }).pipe(run),
+  )
+
+  test.it("propagates an earlier stage's input error through both pipeline exit effects", () =>
+    Effect.gen(function* () {
+      const error = PlatformError.badArgument({ module: "test", method: "input" })
+      const handle = yield* ChildProcess.make("cat", { stdin: Stream.fail(error) }).pipe(
+        ChildProcess.pipeTo(ChildProcess.make("cat")),
+      )
+
+      test.expect(yield* Effect.flip(handle.exitStatus)).toBe(error)
+      test.expect(yield* Effect.flip(handle.exitCode)).toBe(error)
+    }).pipe(run),
+  )
+
   test.it("supports stdin sinks and configured stdout sinks", async () => {
     const chunks: Array<Uint8Array> = []
     await run(
