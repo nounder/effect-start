@@ -1,188 +1,56 @@
 ---
 name: effect-start
-description: Setup Effect Start app, server, layers, bundles, and routing.
+description: Set up an Effect Start app with server HTML, routes, layers, and bundles.
 ---
 
-A minimal Effect Start app looks like this:
+Use Bun 1.4.4+ and Effect 4.2.2+ (4.x). Install with `bun add effect-start 'effect@^4.2.2'`.
 
-```tsx
-import { Effect, Schema, Stream } from "effect"
-import {
-  Entity,
-  FileRouter, // file-based routing from `routes/` directory
-  Html, // render HTML from h() or JSX
-  Password,
-  Route, // define routes
-  Start, // setup Start app
-  Unique,
-} from "effect-start"
-import * as RouteError from "effect-start/RouteError"
+## App and routes
 
-// define map of routes
+Export your app from `server.ts` with `Start.pack(...)`. It wires layers in any order as long as their requirements are provided by another layer or the server. Call `Start.runMain(import.meta)` and start the app with `bun server.ts`.
+
+```ts
+import { h, Html, Route, Start } from "effect-start"
+import * as Schema from "effect/Schema"
+
+function TodoItem(todo: { text: string }) {
+  return h.li(todo.text)
+}
+
 const routes = Route.map({
-  // a middleware that applies to all routes under it
   "*": Route.use(
-    // only applies to HTML requests
     Route.html(function* (_ctx, next) {
-      return (
-        <html>
-          <head>
-            <title>App</title>
-          </head>
-          <body class="bg-black text-white">
-            <div>{yield* next.html}</div>
-          </body>
-        </html>
-      )
-    }),
-    // wraps all JSON route that fail
-    Route.json(function* (_ctx, next) {
-      return yield* next.pipe(
-        Effect.catch((e) =>
-          Effect.succeed(
-            Entity.make(
-              { error: String(e) },
-              { status: (e as unknown) instanceof RouteError.Unauthorized ? 401 : 500 },
-            ),
-          ),
+      return [
+        Html.unsafe("<!doctype html>"),
+        h.html(
+          h.head(h.meta.attrs({ charset: "utf-8" }), h.title("Todos")),
+          h.body(yield* next.html),
         ),
-      )
+      ]
     }),
   ),
   "/": Route.get(Route.redirect("/todos")),
-  "/todos": {
-    "/": Route.make(
-      Route.get(
-        Route.html(function* () {
-          const todos = yield* Store.allTodos
-
-          return (
-            <div>
-              <div>Items</div>
-              <ul id="list">
-                {todos.map((todo) => (
-                  <TodoItem {...todo} />
-                ))}
-              </ul>
-              <form
-                action="/todos"
-                method="post"
-              >
-                <input
-                  name="text"
-                  type="text"
-                  required
-                />
-                <button type="submit">add</button>
-              </form>
-              <script>
-                {/* JSX <script /> accepts type-safe functions that are executed in the browser */}
-                {(window) => {
-                  const events = new EventSource(location.href)
-
-                  events.addEventListener("patch", (e) => {
-                    const [, mode, selector, html] = e.data.match(/^(\S+) (\S+)\n([\s\S]*)/)!
-                    const target = document.querySelector(selector)
-
-                    target?.[mode]?.(document.createRange().createContextualFragment(html))
-                  })
-                }}
-              </script>
-            </div>
-          )
-        }),
-        // stream server-sent events
-        Route.sse(function* () {
-          const store = yield* Store.Store
-
-          return store.events.pipe(
-            Stream.map((e) => ({
-              event: "patch",
-              data: [
-                e._tag === "Add" ? "append #list" : `replaceWith #todo-${e.todo.id}`,
-                Html.text(<TodoItem {...e.todo} />),
-              ],
-            })),
-          )
-        }),
-      ),
-      // POST form
-      Route.post(
-        Route.schemaBodyForm({
-          text: Schema.String,
-        }),
-        Route.handle(function* (ctx) {
-          const store = yield* Store.Store
-          yield* store.add({
-            id: Unique.uuid7(),
-            token: Unique.token(),
-            text: ctx.body.text,
-          })
-
-          return Route.redirect("/todos", { status: 303 })
-        }),
+  "/todos": Route.make(
+    Route.get(
+      Route.html(
+        h.main(
+          h.h1("Todos"),
+          h.ul.id("list").children([{ text: "Try Effect Start" }].map(TodoItem)),
+          h.form
+            .attrs({ action: "/todos", method: "post" })
+            .children(
+              h.input.attrs({ name: "text", required: true }),
+              h.button.attrs({ type: "submit" }).children("Preview"),
+            ),
+        ),
       ),
     ),
-    "/:id/toggle": Route.post(
-      // type-safe parameters and payload
-      Route.schemaPathParams({
-        id: Schema.String,
-      }),
-      Route.schemaBodyJson({
-        done: Schema.Boolean,
-      }),
-      Route.json(function* (ctx) {
-        const store = yield* Store.Store
-
-        // everything is typed!
-        yield* store.toggle(ctx.pathParams.id, ctx.body.done)
-
-        return { ok: true }
+    Route.post(
+      Route.schemaBodyForm({ text: Schema.String }),
+      Route.html(function* (ctx) {
+        return h.ul(TodoItem({ text: ctx.body.text }))
       }),
     ),
-  },
-  "/api/users": {
-    "*": Route.use(
-      Route.schemaHeaders({ authorization: Schema.optional(Schema.String) }),
-      Route.filter(function* (ctx) {
-        const authorization = ctx.headers.authorization?.split(" ")
-        const token = authorization?.[0] === "Bearer" ? authorization[1] : undefined
-        const user = token ? yield* UserRepo.findByToken(token) : undefined
-
-        if (!user)
-          return yield* Effect.fail(new RouteError.Unauthorized({ message: "Login required" }))
-        return { context: { user } }
-      }),
-    ),
-    "/": Route.post(
-      Route.schemaBodyJson({
-        email: Schema.String,
-        password: Schema.String,
-      }),
-      Route.json(function* (ctx) {
-        const password = yield* Password.hash(ctx.body.password)
-        const user = yield* UserRepo.create(ctx.body.email, password)
-
-        return { id: user.id }
-      }),
-    ),
-  },
-  "/login": Route.post(
-    Route.schemaBodyJson({
-      email: Schema.String,
-      password: Schema.String,
-    }),
-    Route.json(function* (ctx) {
-      const user = yield* UserRepo.find(ctx.body.email)
-      const valid = yield* Password.verify(ctx.body.password, user.password)
-
-      if (!valid) return Entity.make({ error: "Invalid credentials" }, { status: 401 })
-
-      const token = Unique.token()
-      yield* UserRepo.saveToken(user.id, token)
-
-      return { token }
-    }),
   ),
 })
 
@@ -191,157 +59,134 @@ export default Start.pack(Route.layer(routes))
 Start.runMain(import.meta)
 ```
 
-Everything passed to `Route.make`, `Route.use` and the method functions is a route set, and each one applies to the ones that follow it. `Route.describe` attaches custom metadata to the routes after it; the fields are available in the handler context. Inside a method it stays in that method.
+Compose route sets with `Route.make`, `Route.use`, and method helpers like `Route.get` and `Route.post`. Put schemas before the handlers they apply to so the decoded fields are available in the handler context. For example, `Route.schemaPathParams({ id: Schema.String })` provides `ctx.pathParams.id`. `Route.describe({ audit: true })` provides `ctx.audit` to following handlers; inside `Route.post` it applies only to POST routes.
 
-```ts
-const todos = Route.make(
-  Route.describe({ label: "todos" }),
-  Route.get(
-    Route.text(function* (ctx) {
-      return ctx.label
-    }),
-  ),
-  Route.post(
-    // only describes the POST routes
-    Route.describe({ audit: true }),
-    Route.schemaBodyJson({ text: Schema.String }),
-    Route.json(function* (ctx) {
-      return { label: ctx.label, text: ctx.body.text }
-    }),
-  ),
-)
-```
+### Server HTML
 
-## File-based router
+- Use `.ts` files. Components are plain functions; call them directly, and use arrays for fragments or lists.
+- Call tags with children (`h.div(h.p("Hello"))`), or set attributes then use `.children(...)`. Attribute builders aren't callable. A bare tag such as `h.hr` renders an empty element.
+- Use `.class("button", active && "selected")`, `.attrs({ id: "save", "aria-label": "Save" })`, or `.attr(name, value)`. `.style(...)` takes an object; use `.attr("style", cssText)` for a CSS string. Void elements don't take children; use `.value(...)` on `h.textarea`.
+- Use `Html.Element` for output or children and `Html.Attributes<"div">` for the attributes of a `div`. Pass children separately from attributes. `Html.text(element)` serializes HTML; `h.text(value)` and `h.el(tag, ...children)` build a text node and a dynamic tag, respectively. For SVG text, use `h.svgText`.
+- Built-in document tags include `h.html`, `h.head`, `h.body`, `h.title`, `h.meta`, `h.link`, `h.style`, and `h.script`. `h.script(({ window }) => { window.document.title = "Ready" })` runs in the browser. The callback can't close over server variables.
 
-Alternatively, you can provide `FileRouter.layer()` and all routes will be automatically found
-in `routes/` directory:
+### File-based routing
 
-```
-src/routes/
-  route.tsx               /
-  layer.tsx               middleware for descendants
-  users/[id]/route.ts      /users/:id
-  (pages)/about/route.tsx   /about
-  [[rest]]/route.tsx       /:rest*
+Use `Start.pack(FileRouter.layer(), /* other layers */)` instead of `Route.layer(routes)`. It discovers the `routes/` directory next to the entrypoint. Default-export a route set from each `route.ts` or `layer.ts`:
+
+```text
+src/
+  server.ts
+  routes/
+    route.ts                # /
+    layer.ts                # middleware for descendants
+    users/[id]/route.ts     # /users/:id
+    (pages)/about/route.ts  # /about
+    [[rest]]/route.ts       # /*
 ```
 
 Use `Route.link("/users/:id", { id: "123" })` to build URLs. It encodes path values and appends remaining parameters as a query string.
 
-## Datastar
+## Browser behavior
 
-Effect Start comes with small Datastar fork
+Add client behavior through typed attributes in `.attrs(...)`, including native event attributes like `onclick`. For Cell, bundle `effect-start/cell` and load it with `h.script.attrs({ type: "module", src: bundle.resolve("effect-start/cell") })`. For example:
 
-```tsx
-import { Bundle } from "effect-start"
+```ts
+h.button
+  .attrs({
+    "data-cell": (cell) =>
+      cell.on("click", () => {
+        cell.target.disabled = true
+      }),
+  })
+  .children("Disable this button")
+```
+
+For Datastar, bundle `effect-start/datastar`. Here a form posts JSON and the server appends an HTML fragment over SSE:
+
+```ts
+import { Bundle, h, Html, Route, Start } from "effect-start"
 import { BunBundle } from "effect-start/bun"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 export default Start.pack(
-  Route.layer(
-    Route.map({
-      "*": Route.use(
-        Route.html(function* (_, next) {
-          const bundle = yield* Bundle.Bundle
-          return (
-            <html>
-              <head>
-                <script
-                  type="module"
-                  src={bundle.resolve("effect-start/datastar")}
-                ></script>
-              </head>
-              <body>{yield* next.html}</body>
-            </html>
-          )
-        }),
-      ),
-      "/": Route.make(
-        Route.get(
-          Route.html(function* () {
-            return (
-              <div data-signals={{ draft: "" }}>
-                <ul id="messages"></ul>
-                <form
-                  data-on:submit={(e) => {
-                    e.preventDefault()
-                    e.actions.post(location.href, { payload: { text: e.signals.draft } })
-                    e.signals.draft = ""
-                  }}
-                >
-                  <input
-                    data-bind="draft"
-                    data-init={(e) => e.currentTarget.focus()}
-                  />
-                  <button data-attr:disabled={(e) => !e.signals.draft.trim()}>Send</button>
-                </form>
-                <small>
-                  <span data-text={(e) => e.signals.draft.length} /> characters
-                </small>
-              </div>
-            )
-          }),
-        ),
-        Route.post(
-          Route.schemaBodyJson({ text: Schema.String }),
-          Route.sse((ctx) =>
-            Stream.succeed({
-              event: "datastar-patch-elements",
-              data: [
-                "selector #messages",
-                "mode append",
-                `elements ${Html.text(<li>{ctx.body.text}</li>)}`,
-              ],
-            }),
+  Route.layer({
+    "*": Route.use(
+      Route.html(function* (_ctx, next) {
+        const bundle = yield* Bundle.Bundle
+        return [
+          Html.unsafe("<!doctype html>"),
+          h.html(
+            h.head(
+              h.title("Messages"),
+              h.script.attrs({ type: "module", src: bundle.resolve("effect-start/datastar") }),
+            ),
+            h.body(yield* next.html),
+          ),
+        ]
+      }),
+    ),
+    "/": Route.make(
+      Route.get(
+        Route.html(
+          h.div.attrs({ "data-signals": { draft: "" } }).children(
+            h.ul.id("messages"),
+            h.form
+              .attrs({
+                "data-on:submit": (e) => {
+                  e.preventDefault()
+                  e.actions.post(location.href, { payload: { text: e.signals.draft } })
+                  e.signals.draft = ""
+                },
+              })
+              .children(
+                h.input.attrs({ "data-bind": "draft", "aria-label": "Message", required: true }),
+                h.button.attrs({ type: "submit" }).children("Send"),
+              ),
           ),
         ),
       ),
-    }),
-  ),
+      Route.post(
+        Route.schemaBodyJson({ text: Schema.String }),
+        Route.sse((ctx) =>
+          Stream.succeed({
+            event: "datastar-patch-elements",
+            data: [
+              "selector #messages",
+              "mode append",
+              ...Html.text(h.li(ctx.body.text))
+                .split("\n")
+                .map((line) => `elements ${line}`),
+            ],
+          }),
+        ),
+      ),
+    ),
+  }),
   BunBundle.layer({ entrypoints: ["effect-start/datastar"] }),
 )
+
+Start.runMain(import.meta)
 ```
 
 ## Tailwind CSS
 
-Install `tailwindcss` package to use integration with Effect Start:
+Add the built-in `Tailwind.layer({ sources: [import.meta.dirname] })` from `effect-start/tailwind` to `Start.pack`. In the HTML layout, use `const tailwind = yield* Tailwind.Tailwind` and add `h.link.attrs({ rel: "stylesheet", href: tailwind.path })` to `h.head(...)`.
 
-```tsx
-import { TailwindPlugin } from "effect-start/tailwind"
+To compile a CSS file with the official `tailwindcss` package, install it, add `@import "tailwindcss";` to `app.css`, and add a Bun bundle layer:
 
-export default Start.pack(
-  Route.layer(
-    Route.map({
-      "*": Route.use(
-        Route.html(function* (_, next) {
-          const bundle = yield* Bundle.Bundle
-          return (
-            <html>
-              <head>
-                <link
-                  rel="stylesheet"
-                  href={bundle.resolve("./app.css")}
-                />
-              </head>
-              <body>{yield* next.html}</body>
-            </html>
-          )
-        }),
-      ),
-    }),
-  ),
-  BunBundle.layer({
-    entrypoints: [import.meta.resolve("./app.css")],
-    plugins: [TailwindPlugin.make()],
-  }),
-)
+```ts
+import { BunBundle } from "effect-start/bun"
+import { TailwindBundlePlugin } from "effect-start/tailwind"
+
+const css = import.meta.resolve("./app.css")
+const styles = BunBundle.layer({
+  entrypoints: [css],
+  plugins: [TailwindBundlePlugin.make()],
+})
 ```
 
-In `app.css`:
-
-```css
-// enable tailwind and scan for classes in this directory
-@import "tailwindcss" source(".");
-```
+Pass `styles` to `Start.pack`. In the layout, use `const bundle = yield* Bundle.Bundle` and link to `bundle.resolve(css)`.
 
 ## Oxlint
 
