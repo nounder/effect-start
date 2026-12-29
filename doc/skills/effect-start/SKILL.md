@@ -7,30 +7,17 @@ A minimal Effect Start app looks like this:
 
 ```ts
 import { Effect, Schema, Stream } from "effect"
-import {
-  Entity,
-  FileRouter, // file-based routing from `routes/` directory
-  h, // build HTML
-  Html, // serialize HTML for SSE
-  Password,
-  Route, // define routes
-  Start, // setup Start app
-  Unique,
-} from "effect-start"
+import { Entity, FileRouter, h, Html, Password, Route, Start, Unique } from "effect-start"
 import * as RouteError from "effect-start/RouteError"
 
-// define map of routes
 const routes = Route.map({
-  // a middleware that applies to all routes under it
   "*": Route.use(
-    // only applies to HTML requests
     Route.html(function* (_ctx, next) {
       return h.html(
         h.head(h.title("App")),
         h.body.class("bg-black text-white").children(h.div(yield* next.html)),
       )
     }),
-    // wraps all JSON route that fail
     Route.json(function* (_ctx, next) {
       return yield* next.pipe(
         Effect.catch((e) =>
@@ -81,7 +68,6 @@ const routes = Route.map({
             }),
           )
         }),
-        // stream server-sent events
         Route.sse(function* () {
           const store = yield* Store.Store
 
@@ -100,7 +86,6 @@ const routes = Route.map({
           )
         }),
       ),
-      // POST form
       Route.post(
         Route.schemaBodyForm({
           text: Schema.String,
@@ -118,7 +103,6 @@ const routes = Route.map({
       ),
     ),
     "/:id/toggle": Route.post(
-      // type-safe parameters and payload
       Route.schemaPathParams({
         id: Schema.String,
       }),
@@ -128,7 +112,6 @@ const routes = Route.map({
       Route.json(function* (ctx) {
         const store = yield* Store.Store
 
-        // everything is typed!
         yield* store.toggle(ctx.pathParams.id, ctx.body.done)
 
         return { ok: true }
@@ -196,7 +179,6 @@ const todos = Route.make(
     }),
   ),
   Route.post(
-    // only describes the POST routes
     Route.describe({ audit: true }),
     Route.schemaBodyJson({ text: Schema.String }),
     Route.json(function* (ctx) {
@@ -329,7 +311,6 @@ export default Start.pack(
 In `app.css`:
 
 ```css
-// enable tailwind and scan for classes in this directory
 @import "tailwindcss" source(".");
 ```
 
