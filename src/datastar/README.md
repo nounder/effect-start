@@ -34,16 +34,17 @@ We made following changes:
   - `e.signals` is wrapped in a devtools-safe view (`ownKeys` returns `[]`) so `console.log(e)` and `console.log(e.signals)` don't trip the deep-signals proxy's declare-on-read side effect that would otherwise re-fire subscribed effects
   - Shared expression-event setup is centralized in `createDataEvent()` and reused by both `genRx` and `data-computed`
   - Value-returning object literals are compiled as `return ({...});` so block-bodied arrow functions inside object expressions still parse
-- Builder attributes are parameterized by element:
-  - `DataEvent<E>` carries the element type so `e.currentTarget` narrows per tag (e.g. `h.canvas.attrs({ "data-effect": (e) => … })` gives `e.currentTarget: HTMLCanvasElement`)
-  - `Html.Attributes<Tag>` includes `DatastarAttributes<E>` from `src/datastar/attributes.ts` via `DOMAttributes<T>` in `src/internal/HtmlAttributes.ts`
+- JSX attribute types are parameterized by element:
+  - `DataEvent<E>` carries the element type so `e.currentTarget` narrows per tag (e.g. `<canvas data-effect={(e) => …}>` gives `e.currentTarget: HTMLCanvasElement`)
+  - `DatastarAttributes<E>` is mixed into `DOMAttributes<T>` so each intrinsic element threads its own type through
+  - The JSX type module is a `.ts` file (`src/datastar/jsx.ts`, sibling `src/jsx.ts`) so `tsc --build` emits a `.d.ts` to `dist/` and downstream consumers see the generic signature
 - Object-form `data-class`, `data-attr`, `data-style`, and `data-computed` accept function leaves:
-  - Builder form: `h.div.attrs({ "data-class": { invisible: (e) => !String(e.signals.draft).trim() } })`
-  - Also works for `"data-attr": { disabled: (e) => ... }` and `"data-style": { color: (e) => ... }`
+  - JSX form: `data-class={{ invisible: (e) => !e.signals.draft.trim() }}`
+  - Also works for `data-attr={{ disabled: (e) => ... }}` and `data-style={{ color: (e) => ... }}`
   - Object serialization goes through `serializeObjectProperty`, which inlines functions via `.toString()` instead of `JSON.stringify` (which would drop them)
   - The wrapped `ctx.rx` in the plugin runner eagerly invokes function leaves on each tick with a fresh `DataEvent`, so plugins receive primitives and need no changes
   - `data-computed` is the one exception (skipped by name) — it wraps each function in `computed()` itself to preserve per-leaf signal tracking
-  - `DatastarClassObject` / `DatastarAttrObject` / `DatastarStyleObject` values include `DataFunction`
+  - JSX typing widens `DatastarClassObject` / `DatastarAttrObject` / `DatastarStyleObject` values to include `DataFunction`
 - `data-on` supports function form:
   - Function form: `data-on:click="(e) => { e.signals.count = e.signals.count + 1 }"`
   - Event names are used literally from the attribute key; upstream `modifyCasing(..., "kebab")` normalization is no longer applied
@@ -55,4 +56,4 @@ We made following changes:
 
 Intentionally not ported from upstream:
 
-- `jsStrToObject` does not accept the `reviveFunctionStrings` option. Upstream added it but does not call it internally, and the fork already supports function attributes natively, so revived plain functions would not receive a `DataEvent` and would be redundant.
+- `jsStrToObject` does not accept the `reviveFunctionStrings` option. Upstream added it but does not call it internally, and the fork already supports JSX function form natively, so revived plain functions would not receive a `DataEvent` and would be redundant.
