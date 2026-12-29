@@ -1,6 +1,5 @@
-/** @jsxImportSource effect-start */
 import { Context, Effect, Layer, PubSub, Ref, Schema, Stream } from "effect"
-import { Html, Route, Start } from "effect-start"
+import { h, Html, Route, Start } from "effect-start"
 
 type Todo = { id: string; text: string; done: boolean }
 type TodoEvent = { _tag: "Add"; todo: Todo } | { _tag: "Update"; todo: Todo }
@@ -18,15 +17,9 @@ class Store extends Context.Service<
 const routes = Route.map({
   "*": Route.use(
     Route.html(function* (_ctx, next) {
-      return (
-        <html>
-          <head>
-            <title>Hello</title>
-          </head>
-          <body class="bg-black text-white">
-            <div>{yield* next.html}</div>
-          </body>
-        </html>
+      return h.html(
+        h.head(h.title("Hello")),
+        h.body.class("bg-black text-white").children(h.div(yield* next.html)),
       )
     }),
   ),
@@ -37,18 +30,14 @@ const routes = Route.map({
         const store = yield* Store
         const todos = yield* Ref.get(store.todos)
 
-        return (
-          <div>
-            <div>Items</div>
-            <ul id="list">
-              {todos.map((todo) => (
-                <TimeItem {...todo} />
-              ))}
-            </ul>
-            <form
-              onsubmit={(e) => {
+        return h.div(
+          h.div("Items"),
+          h.ul.id("list").children(todos.map(TodoItem)),
+          h.form
+            .attrs({
+              onsubmit: (e) => {
                 e.preventDefault()
-                const form = e.currentTarget as HTMLFormElement
+                const form = e.currentTarget
                 const input = form.elements.namedItem("text") as HTMLInputElement
                 fetch(location.href, {
                   method: "POST",
@@ -56,28 +45,26 @@ const routes = Route.map({
                   body: JSON.stringify({ text: input.value }),
                 })
                 input.value = ""
-              }}
-            >
-              <input
-                name="text"
-                type="text"
-                required
-              />
-              <button type="submit">add</button>
-            </form>
-            <script>
-              {() => {
-                const events = new EventSource(location.href)
+              },
+            })
+            .children(
+              h.input.attrs({
+                name: "text",
+                type: "text",
+                required: true,
+              }),
+              h.button.attr("type", "submit").children("add"),
+            ),
+          h.script(() => {
+            const events = new EventSource(location.href)
 
-                events.addEventListener("patch", (e) => {
-                  const [, mode, selector, html] = e.data.match(/^(\S+) (\S+)\n([\s\S]*)/)!
-                  const target = document.querySelector(selector)
+            events.addEventListener("patch", (e) => {
+              const [, mode, selector, html] = e.data.match(/^(\S+) (\S+)\n([\s\S]*)/)!
+              const target = document.querySelector(selector)
 
-                  target?.[mode]?.(document.createRange().createContextualFragment(html))
-                })
-              }}
-            </script>
-          </div>
+              target?.[mode]?.(document.createRange().createContextualFragment(html))
+            })
+          }),
         )
       }),
       // streams it
@@ -89,7 +76,7 @@ const routes = Route.map({
             event: "patch",
             data: [
               e._tag === "Add" ? "append #list" : `replaceWith #todo-${e.todo.id}`,
-              Html.text(<TimeItem {...e.todo} />),
+              Html.text(TodoItem(e.todo)),
             ],
           })),
         )
@@ -162,23 +149,21 @@ const layerStore = Layer.effect(
   }),
 )
 
-function TimeItem(props: { id: string; text: string; done: boolean }) {
-  return (
-    <li id={`todo-${props.id}`}>
-      <input
-        type="checkbox"
-        checked={props.done}
-        data-id={props.id}
-        onchange={(e) => {
-          fetch(`/todos/${e.currentTarget.dataset.id}/toggle`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ done: e.currentTarget.checked }),
-          })
-        }}
-      />
-      <span style={props.done ? "text-decoration: line-through" : ""}>{props.text}</span>
-    </li>
+function TodoItem(todo: Todo) {
+  return h.li.id(`todo-${todo.id}`).children(
+    h.input.attrs({
+      type: "checkbox",
+      checked: todo.done,
+      "data-id": todo.id,
+      onchange: (e) => {
+        fetch(`/todos/${e.currentTarget.dataset.id}/toggle`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ done: e.currentTarget.checked }),
+        })
+      },
+    }),
+    h.span.attr("style", todo.done ? "text-decoration: line-through" : "").children(todo.text),
   )
 }
 

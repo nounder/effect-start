@@ -1,8 +1,7 @@
 import * as test from "bun:test"
-import { Html } from "effect-start"
+import { h, Html } from "effect-start"
 import { morph, run } from "effect-start/cell"
 import type { Cell, CellDeclaration, Runtime } from "effect-start/cell"
-import type { JSX } from "effect-start/jsx-runtime"
 import { JSDOM } from "jsdom"
 
 type Signals = Record<string, unknown> & {
@@ -41,8 +40,8 @@ const mount = async (source: string, tag = "button") => {
   return element
 }
 
-test.it("serializes JSX functions and types the cell target and native events", async () => {
-  const props: JSX.IntrinsicElements["button"] = {
+test.it("serializes data-cell callbacks and types the cell target and native events", async () => {
+  const props: Html.Attributes<"button"> = {
     "data-cell": (cell) => {
       test.expectTypeOf(cell.target).toEqualTypeOf<HTMLButtonElement>()
 
@@ -55,15 +54,15 @@ test.it("serializes JSX functions and types the cell target and native events", 
   test.expect(props).toBeDefined()
 
   dom.window.document.body.innerHTML = Html.text(
-    <button
-      data-cell={(cell) => {
-        cell.on("click", () => {
-          cell.target.textContent = "clicked"
-        })
-      }}
-    >
-      click
-    </button>,
+    h.button
+      .attrs({
+        "data-cell": (cell) => {
+          cell.on("click", () => {
+            cell.target.textContent = "clicked"
+          })
+        },
+      })
+      .children("click"),
   )
   await tick()
   dom.window.document.querySelector("button")!.click()
@@ -72,7 +71,7 @@ test.it("serializes JSX functions and types the cell target and native events", 
 })
 
 test.it("types declarations and initializes their serialized setup on existing DOM", async () => {
-  const props: JSX.IntrinsicElements["button"] = {
+  const props: Html.Attributes<"button"> = {
     "data-cell": {
       append: "#missing",
       setup: (cell) => {
@@ -91,7 +90,7 @@ test.it("types declarations and initializes their serialized setup on existing D
   test.expectTypeOf<{ replace: string; append: string }>().not.toExtend<CellDeclaration>()
   test.expectTypeOf<{ setup: string }>().not.toExtend<CellDeclaration>()
 
-  const inner: JSX.IntrinsicElements["section"] = {
+  const inner: Html.Attributes<"section"> = {
     "data-cell": {
       morphChildren: "#form",
       setup: (cell) => {
@@ -103,19 +102,19 @@ test.it("types declarations and initializes their serialized setup on existing D
   test.expect(inner).toBeDefined()
 
   dom.window.document.body.innerHTML = Html.text(
-    <button
-      data-cell={{
-        append: "#missing",
-        setup: (cell) => {
-          if (!cell.target.isConnected) throw new Error("Detached setup")
-          cell.on("click", () => {
-            cell.target.textContent = "clicked"
-          })
+    h.button
+      .attrs({
+        "data-cell": {
+          append: "#missing",
+          setup: (cell) => {
+            if (!cell.target.isConnected) throw new Error("Detached setup")
+            cell.on("click", () => {
+              cell.target.textContent = "clicked"
+            })
+          },
         },
-      }}
-    >
-      Ready
-    </button>,
+      })
+      .children("Ready"),
   )
   await tick()
   dom.window.document.querySelector("button")!.click()
@@ -288,17 +287,19 @@ test.it(
 test.it("a root cell can replace startup signals before descendant setup", () => {
   runtime.stop()
   dom.window.document.body.innerHTML = Html.text(
-    <main
-      data-cell={(cell) => {
-        cell.signals = { count: 7 }
-      }}
-    >
-      <span
-        data-cell={(cell) => {
-          cell.target.textContent = String(cell.signals.count)
-        }}
-      />
-    </main>,
+    h.main
+      .attrs({
+        "data-cell": (cell) => {
+          cell.signals = { count: 7 }
+        },
+      })
+      .children(
+        h.span.attrs({
+          "data-cell": (cell) => {
+            cell.target.textContent = String(cell.signals.count)
+          },
+        }),
+      ),
   )
   runtime = run<Signals>(dom.window.document, {
     signals: { obsolete: true },

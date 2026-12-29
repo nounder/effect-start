@@ -1,15 +1,19 @@
 import * as test from "bun:test"
-import { Html } from "effect-start"
+import { h, Html } from "effect-start"
 import { morph, run } from "effect-start/cell"
 import type { Cell, Runtime } from "effect-start/cell"
 import { JSDOM } from "jsdom"
 
+type Todo = { title: string; visible?: boolean; tags?: Array<string> }
+
 type Signals = Record<string, unknown> & {
-  todos: Array<{ title: string; visible?: boolean; tags?: Array<string> }>
+  todos: Array<Todo>
   items: Array<unknown>
   rows: Array<string>
   cleanups?: number
 }
+
+type TodoCell<T extends Element> = Cell<T, Signals, Todo>
 
 let dom: JSDOM
 let runtime: Runtime<Signals>
@@ -38,57 +42,36 @@ test.it(
   async () => {
     runtime.signals.todos = [{ title: "First" }, { title: "Second" }]
     dom.window.document.body.innerHTML = Html.text(
-      <ol>
-        <template
-          data-cell={(
-            cell: Cell<
-              HTMLTemplateElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) => cell.expand(() => cell.signals.todos)}
-        >
-          <li
-            data-cell={(
-              cell: Cell<
-                HTMLLIElement,
-                Signals,
-                { title: string; visible?: boolean; tags?: Array<string> }
-              >,
-            ) => {
-              cell.target.dataset.setups = String(Number(cell.target.dataset.setups ?? 0) + 1)
-            }}
-          >
-            <span
-              data-cell={(
-                cell: Cell<
-                  HTMLSpanElement,
-                  Signals,
-                  { title: string; visible?: boolean; tags?: Array<string> }
-                >,
-              ) =>
-                cell.effect(() => {
-                  cell.target.textContent = `${cell.index}: ${cell.item.title}`
-                })
-              }
-            />
-            <input />
-            <button
-              data-cell={(
-                cell: Cell<
-                  HTMLButtonElement,
-                  Signals,
-                  { title: string; visible?: boolean; tags?: Array<string> }
-                >,
-              ) =>
-                cell.on("click", () => {
-                  cell.item.title += "!"
-                })
-              }
-            />
-          </li>
-        </template>
-      </ol>,
+      h.ol(
+        h.template
+          .attrs({
+            "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+              cell.expand(() => cell.signals.todos),
+          })
+          .children(
+            h.li
+              .attrs({
+                "data-cell": (cell: TodoCell<HTMLLIElement>) => {
+                  cell.target.dataset.setups = String(Number(cell.target.dataset.setups ?? 0) + 1)
+                },
+              })
+              .children(
+                h.span.attrs({
+                  "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+                    cell.effect(() => {
+                      cell.target.textContent = `${cell.index}: ${cell.item.title}`
+                    }),
+                }),
+                h.input,
+                h.button.attrs({
+                  "data-cell": (cell: TodoCell<HTMLButtonElement>) =>
+                    cell.on("click", () => {
+                      cell.item.title += "!"
+                    }),
+                }),
+              ),
+          ),
+      ),
     )
     await tick()
     const document = dom.window.document
@@ -134,44 +117,27 @@ test.it(
   async () => {
     runtime.signals.items = [false, null, undefined, 0, ""]
     dom.window.document.body.innerHTML = Html.text(
-      <template
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(() => cell.signals.items)}
-      >
-        {"["}
-        <span
-          data-cell={(
-            cell: Cell<
-              HTMLSpanElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) =>
-            cell.effect(() => {
-              cell.target.textContent = String(cell.item)
-            })
-          }
-        />
-        <b
-          data-cell={(
-            cell: Cell<
-              HTMLElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) =>
-            cell.effect(() => {
-              cell.target.textContent = String(cell.index)
-            })
-          }
-        />
-        {"]"}
-      </template>,
+      h.template
+        .attrs({
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+            cell.expand(() => cell.signals.items),
+        })
+        .children(
+          "[",
+          h.span.attrs({
+            "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+              cell.effect(() => {
+                cell.target.textContent = String(cell.item)
+              }),
+          }),
+          h.b.attrs({
+            "data-cell": (cell: TodoCell<HTMLElement>) =>
+              cell.effect(() => {
+                cell.target.textContent = String(cell.index)
+              }),
+          }),
+          "]",
+        ),
     )
     await tick()
 
@@ -189,17 +155,12 @@ test.it(
   "hides every falsy value and empty arrays, and preserves a shown instance across truthy values",
   async () => {
     dom.window.document.body.innerHTML = Html.text(
-      <template
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(() => cell.signals.show)}
-      >
-        <input value="initial" />
-      </template>,
+      h.template
+        .attrs({
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+            cell.expand(() => cell.signals.show),
+        })
+        .children(h.input.value("initial")),
     )
     await tick()
 
@@ -236,76 +197,50 @@ test.it(
   async () => {
     runtime.signals.todos = [{ title: "First", visible: true, tags: ["a", "b"] }]
     dom.window.document.body.innerHTML = Html.text(
-      <template
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(() => cell.signals.todos.length)}
-      >
-        <ol>
-          <template
-            data-cell={(
-              cell: Cell<
-                HTMLTemplateElement,
-                Signals,
-                { title: string; visible?: boolean; tags?: Array<string> }
-              >,
-            ) => cell.expand(() => cell.signals.todos)}
-          >
-            <li>
-              <template
-                data-cell={(
-                  cell: Cell<
-                    HTMLTemplateElement,
-                    Signals,
-                    { title: string; visible?: boolean; tags?: Array<string> }
-                  >,
-                ) => cell.expand(() => cell.item.visible)}
-              >
-                <span
-                  data-cell={(
-                    cell: Cell<
-                      HTMLSpanElement,
-                      Signals,
-                      { title: string; visible?: boolean; tags?: Array<string> }
-                    >,
-                  ) =>
-                    cell.effect(() => {
-                      cell.target.textContent = `${cell.index}: ${cell.item.title}`
+      h.template
+        .attrs({
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+            cell.expand(() => cell.signals.todos.length),
+        })
+        .children(
+          h.ol(
+            h.template
+              .attrs({
+                "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+                  cell.expand(() => cell.signals.todos),
+              })
+              .children(
+                h.li(
+                  h.template
+                    .attrs({
+                      "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+                        cell.expand(() => cell.item.visible),
                     })
-                  }
-                />
-                <template
-                  data-cell={(
-                    cell: Cell<
-                      HTMLTemplateElement,
-                      Signals,
-                      { title: string; visible?: boolean; tags?: Array<string> }
-                    >,
-                  ) => cell.expand(() => cell.item.tags)}
-                >
-                  <b
-                    data-cell={(
-                      cell: Cell<
-                        HTMLElement,
-                        Signals,
-                        { title: string; visible?: boolean; tags?: Array<string> }
-                      >,
-                    ) =>
-                      cell.effect(() => {
-                        cell.target.textContent = `${cell.index}: ${cell.item}`
-                      })
-                    }
-                  />
-                </template>
-              </template>
-            </li>
-          </template>
-        </ol>
-      </template>,
+                    .children(
+                      h.span.attrs({
+                        "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+                          cell.effect(() => {
+                            cell.target.textContent = `${cell.index}: ${cell.item.title}`
+                          }),
+                      }),
+                      h.template
+                        .attrs({
+                          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+                            cell.expand(() => cell.item.tags),
+                        })
+                        .children(
+                          h.b.attrs({
+                            "data-cell": (cell: TodoCell<HTMLElement>) =>
+                              cell.effect(() => {
+                                cell.target.textContent = `${cell.index}: ${cell.item}`
+                              }),
+                          }),
+                        ),
+                    ),
+                ),
+              ),
+          ),
+        ),
     )
     await tick()
     const document = dom.window.document
@@ -341,29 +276,18 @@ test.it(
 test.it("switching between array and condition modes resets item scope", async () => {
   runtime.signals.value = ["row"]
   dom.window.document.body.innerHTML = Html.text(
-    <template
-      data-cell={(
-        cell: Cell<
-          HTMLTemplateElement,
-          Signals,
-          { title: string; visible?: boolean; tags?: Array<string> }
-        >,
-      ) => cell.expand(() => cell.signals.value)}
-    >
-      <span
-        data-cell={(
-          cell: Cell<
-            HTMLSpanElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) =>
-          cell.effect(() => {
-            cell.target.textContent = `${cell.item}:${cell.index}`
-          })
-        }
-      />
-    </template>,
+    h.template
+      .attrs({
+        "data-cell": (cell: TodoCell<HTMLTemplateElement>) => cell.expand(() => cell.signals.value),
+      })
+      .children(
+        h.span.attrs({
+          "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+            cell.effect(() => {
+              cell.target.textContent = `${cell.item}:${cell.index}`
+            }),
+        }),
+      ),
   )
   await tick()
 
@@ -390,46 +314,33 @@ test.it(
     }) as typeof fetch
     runtime.signals.rows = ["first", "second"]
     dom.window.document.body.innerHTML = Html.text(
-      <template
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(() => cell.signals.rows)}
-      >
-        <template
-          data-cell={(
-            cell: Cell<
-              HTMLTemplateElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) => cell.expand(true)}
-        >
-          <button
-            data-cell={(
-              cell: Cell<
-                HTMLButtonElement,
-                Signals,
-                { title: string; visible?: boolean; tags?: Array<string> }
-              >,
-            ) => {
-              cell.effect(() => {
-                cell.target.textContent = String(cell.item)
-              })
-              cell.on("click", () => {
-                cell.signals.clicked = cell.item
-                return cell.request("http://localhost/request")
-              })
-              return () => {
-                cell.signals.cleanups = (cell.signals.cleanups ?? 0) + 1
-              }
-            }}
-          />
-        </template>
-      </template>,
+      h.template
+        .attrs({
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+            cell.expand(() => cell.signals.rows),
+        })
+        .children(
+          h.template
+            .attrs({
+              "data-cell": (cell: TodoCell<HTMLTemplateElement>) => cell.expand(true),
+            })
+            .children(
+              h.button.attrs({
+                "data-cell": (cell: TodoCell<HTMLButtonElement>) => {
+                  cell.effect(() => {
+                    cell.target.textContent = String(cell.item)
+                  })
+                  cell.on("click", () => {
+                    cell.signals.clicked = cell.item
+                    return cell.request("http://localhost/request")
+                  })
+                  return () => {
+                    cell.signals.cleanups = (cell.signals.cleanups ?? 0) + 1
+                  }
+                },
+              }),
+            ),
+        ),
     )
     await tick()
     const buttons = dom.window.document.querySelectorAll("button")
@@ -460,55 +371,34 @@ test.it(
 
 test.it("moves template output with its owner without rerunning nested cells", async () => {
   dom.window.document.body.innerHTML = Html.text(
-    <main>
-      <section>
-        <template
-          data-cell={(
-            cell: Cell<
-              HTMLTemplateElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) => cell.expand(["one", "two"])}
-        >
-          <template
-            data-cell={(
-              cell: Cell<
-                HTMLTemplateElement,
-                Signals,
-                { title: string; visible?: boolean; tags?: Array<string> }
-              >,
-            ) => cell.expand(true)}
-          >
-            <input
-              data-cell={(
-                cell: Cell<
-                  HTMLInputElement,
-                  Signals,
-                  { title: string; visible?: boolean; tags?: Array<string> }
-                >,
-              ) => {
-                cell.target.dataset.setups = String(Number(cell.target.dataset.setups ?? 0) + 1)
-              }}
-            />
-          </template>
-          <span
-            data-cell={(
-              cell: Cell<
-                HTMLSpanElement,
-                Signals,
-                { title: string; visible?: boolean; tags?: Array<string> }
-              >,
-            ) =>
-              cell.effect(() => {
-                cell.target.textContent = String(cell.item)
+    h.main(
+      h.section(
+        h.template
+          .attrs({
+            "data-cell": (cell: TodoCell<HTMLTemplateElement>) => cell.expand(["one", "two"]),
+          })
+          .children(
+            h.template
+              .attrs({
+                "data-cell": (cell: TodoCell<HTMLTemplateElement>) => cell.expand(true),
               })
-            }
-          />
-        </template>
-      </section>
-      <aside />
-    </main>,
+              .children(
+                h.input.attrs({
+                  "data-cell": (cell: TodoCell<HTMLInputElement>) => {
+                    cell.target.dataset.setups = String(Number(cell.target.dataset.setups ?? 0) + 1)
+                  },
+                }),
+              ),
+            h.span.attrs({
+              "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+                cell.effect(() => {
+                  cell.target.textContent = String(cell.item)
+                }),
+            }),
+          ),
+      ),
+      h.aside,
+    ),
   )
   await tick()
   const document = dom.window.document
@@ -530,30 +420,20 @@ test.it(
   async () => {
     runtime.signals.items = ["one", "two"]
     const markup = Html.text(
-      <template
-        id="rows"
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(() => cell.signals.items)}
-      >
-        <span
-          data-cell={(
-            cell: Cell<
-              HTMLSpanElement,
-              Signals,
-              { title: string; visible?: boolean; tags?: Array<string> }
-            >,
-          ) =>
-            cell.effect(() => {
-              cell.target.textContent = String(cell.item)
-            })
-          }
-        />
-      </template>,
+      h.template
+        .attrs({
+          id: "rows",
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) =>
+            cell.expand(() => cell.signals.items),
+        })
+        .children(
+          h.span.attrs({
+            "data-cell": (cell: TodoCell<HTMLSpanElement>) =>
+              cell.effect(() => {
+                cell.target.textContent = String(cell.item)
+              }),
+          }),
+        ),
     )
     dom.window.document.body.innerHTML = `<main>${markup}<footer>old</footer></main>`
     await tick()
@@ -620,31 +500,19 @@ test.it(
 
 test.it("reports non-template usage and cleans up expansion after a failed setup", async () => {
   dom.window.document.body.innerHTML = Html.text(
-    <main>
-      <div
-        data-cell={(
-          cell: Cell<
-            HTMLDivElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => cell.expand(true)}
-      />
-      <template
-        data-cell={(
-          cell: Cell<
-            HTMLTemplateElement,
-            Signals,
-            { title: string; visible?: boolean; tags?: Array<string> }
-          >,
-        ) => {
-          cell.expand(true)
-          throw new Error("failed setup")
-        }}
-      >
-        <span>removed</span>
-      </template>
-    </main>,
+    h.main(
+      h.div.attrs({
+        "data-cell": (cell: TodoCell<HTMLDivElement>) => cell.expand(true),
+      }),
+      h.template
+        .attrs({
+          "data-cell": (cell: TodoCell<HTMLTemplateElement>) => {
+            cell.expand(true)
+            throw new Error("failed setup")
+          },
+        })
+        .children(h.span("removed")),
+    ),
   )
   await tick()
 

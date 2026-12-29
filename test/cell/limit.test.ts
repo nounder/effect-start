@@ -1,8 +1,7 @@
 import * as test from "bun:test"
-import { Html } from "effect-start"
+import { h, Html } from "effect-start"
 import { morph, run } from "effect-start/cell"
 import type { Cell, Runtime } from "effect-start/cell"
-import { jsx } from "effect-start/jsx-runtime"
 import { JSDOM } from "jsdom"
 import { createLimit } from "../../src/cell/internal/limit.ts"
 
@@ -676,8 +675,8 @@ test.describe("cell integration", () => {
 
   test.it("works in serialized markup and receives the latest native event", async () => {
     dom.window.document.querySelector("section")!.innerHTML = Html.text(
-      jsx("button", {
-        "data-cell": ((cell: Cell<HTMLButtonElement>) => {
+      h.button.attrs({
+        "data-cell": (cell) => {
           cell.on(
             "click",
             cell.limit(
@@ -687,7 +686,7 @@ test.describe("cell integration", () => {
               { debounce: 100 },
             ),
           )
-        }).toString(),
+        },
       }),
     )
     await Promise.resolve()
@@ -845,22 +844,24 @@ test.describe("cell integration", () => {
   test.it("removing an expanded row cancels its pending callback", async () => {
     runtime.signals.rows = [1]
     dom.window.document.querySelector("section")!.innerHTML = Html.text(
-      jsx("template", {
-        "data-cell": ((cell: Cell<HTMLTemplateElement>) =>
-          cell.expand(() => cell.signals.rows)).toString(),
-        children: jsx("button", {
-          "data-cell": ((cell: Cell<HTMLButtonElement>) =>
-            cell.on(
-              "click",
-              cell.limit(
-                () => {
-                  cell.signals.leaked = true
-                },
-                { debounce: 100 },
+      h.template
+        .attrs({
+          "data-cell": (cell) => cell.expand(() => cell.signals.rows),
+        })
+        .children(
+          h.button.attrs({
+            "data-cell": (cell) =>
+              cell.on(
+                "click",
+                cell.limit(
+                  () => {
+                    cell.signals.leaked = true
+                  },
+                  { debounce: 100 },
+                ),
               ),
-            )).toString(),
-        }),
-      }),
+          }),
+        ),
     )
     await Promise.resolve()
     await Promise.resolve()

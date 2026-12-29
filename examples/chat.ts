@@ -1,6 +1,5 @@
-/** @jsxImportSource effect-start */
 import { Context, Effect, Layer, PubSub, Ref, Schema, Stream } from "effect"
-import { Bundle, Html, Route, Start } from "effect-start"
+import { Bundle, h, Html, Route, Start } from "effect-start"
 import { BunBundle } from "effect-start/bun"
 
 type Message = {
@@ -19,16 +18,14 @@ class Chat extends Context.Service<
   }
 >()("Chat") {}
 
-function ChatMessage(props: { message: Message; isNew?: boolean }) {
-  return (
-    <div
-      class={`message ${props.message.user === "Assistant" ? "assistant" : "user"}${props.isNew ? " entering" : ""}`}
-    >
-      <strong>{props.message.user}</strong>
-      <p>{props.message.text}</p>
-      <small>{new Date(props.message.timestamp).toLocaleTimeString()}</small>
-    </div>
-  )
+function ChatMessage(message: Message, isNew = false) {
+  return h.div
+    .class("message", message.user === "Assistant" ? "assistant" : "user", isNew && "entering")
+    .children(
+      h.strong(message.user),
+      h.p(message.text),
+      h.small(new Date(message.timestamp).toLocaleTimeString()),
+    )
 }
 
 const routes = Route.map({
@@ -36,16 +33,14 @@ const routes = Route.map({
     Route.html(function* (_ctx, next) {
       const bundle = yield* Bundle.Bundle
 
-      return (
-        <html>
-          <head>
-            <meta
-              name="viewport"
-              content="width=device-width, initial-scale=1"
-            />
-            <title>Chat</title>
-            <style>
-              {`
+      return h.html(
+        h.head(
+          h.meta.attrs({
+            name: "viewport",
+            content: "width=device-width, initial-scale=1",
+          }),
+          h.title("Chat"),
+          h.style(`
                 * { box-sizing: border-box; }
                 html, body { height: 100%; margin: 0; }
                 body { font-family: system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
@@ -65,15 +60,13 @@ const routes = Route.map({
                 button:hover { background: #047857; }
                 button:disabled { opacity: .5; cursor: not-allowed; }
                 @keyframes slide-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-              `}
-            </style>
-            <script
-              type="module"
-              src={bundle.resolve("effect-start/datastar")}
-            ></script>
-          </head>
-          <body>{yield* next.html}</body>
-        </html>
+              `),
+          h.script.attrs({
+            type: "module",
+            src: bundle.resolve("effect-start/datastar"),
+          }),
+        ),
+        h.body(yield* next.html),
       )
     }),
   ),
@@ -83,57 +76,54 @@ const routes = Route.map({
         const chat = yield* Chat
         const messages = yield* Ref.get(chat.messages)
 
-        return (
-          <main
-            class="chat"
-            data-signals={{ _draft: "", username: `User${Math.floor(Math.random() * 1000)}` }}
-            data-init={(e) => e.actions.get(location.href)}
-          >
-            <header>Chat</header>
-            <div id="chat-messages">
-              {messages.map((message) => (
-                <ChatMessage message={message} />
-              ))}
-            </div>
-            <form
-              data-on:submit={(e) => {
-                e.preventDefault()
-                e.actions.post(location.href, {
-                  payload: { username: e.signals.username, text: e.signals._draft },
-                })
-                e.signals._draft = ""
-              }}
-            >
-              <input
-                type="text"
-                placeholder="Type a message..."
-                data-bind="_draft"
-                autocomplete="off"
-              />
-              <button
-                type="submit"
-                data-indicator:sending
-                data-attr:disabled={(e) => e.signals.sending || !String(e.signals._draft).trim()}
-              >
-                Send
-              </button>
-            </form>
-            <script>
-              {() => {
-                const messages = document.getElementById("chat-messages")!
-                let atBottom = true
-                messages.addEventListener("scroll", () => {
-                  atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 50
-                })
-                messages.scrollTop = messages.scrollHeight
-                new MutationObserver(() => {
-                  if (atBottom)
-                    requestAnimationFrame(() => (messages.scrollTop = messages.scrollHeight))
-                }).observe(messages, { childList: true })
-              }}
-            </script>
-          </main>
-        )
+        return h.main
+          .attrs({
+            class: "chat",
+            "data-signals": { _draft: "", username: `User${Math.floor(Math.random() * 1000)}` },
+            "data-init": (e) => e.actions.get(location.href),
+          })
+          .children(
+            h.header("Chat"),
+            h.div.id("chat-messages").children(messages.map((message) => ChatMessage(message))),
+            h.form
+              .attrs({
+                "data-on:submit": (e) => {
+                  e.preventDefault()
+                  e.actions.post(location.href, {
+                    payload: { username: e.signals.username, text: e.signals._draft },
+                  })
+                  e.signals._draft = ""
+                },
+              })
+              .children(
+                h.input.attrs({
+                  type: "text",
+                  placeholder: "Type a message...",
+                  "data-bind": "_draft",
+                  autocomplete: "off",
+                }),
+                h.button
+                  .attrs({
+                    type: "submit",
+                    "data-indicator:sending": true,
+                    "data-attr:disabled": (e) =>
+                      Boolean(e.signals.sending) || !String(e.signals._draft).trim(),
+                  })
+                  .children("Send"),
+              ),
+            h.script(() => {
+              const messages = document.getElementById("chat-messages")!
+              let atBottom = true
+              messages.addEventListener("scroll", () => {
+                atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 50
+              })
+              messages.scrollTop = messages.scrollHeight
+              new MutationObserver(() => {
+                if (atBottom)
+                  requestAnimationFrame(() => (messages.scrollTop = messages.scrollHeight))
+              }).observe(messages, { childList: true })
+            }),
+          )
       }),
       Route.sse(function* () {
         const chat = yield* Chat
@@ -143,12 +133,7 @@ const routes = Route.map({
             data: [
               "selector #chat-messages",
               "mode append",
-              `elements ${Html.text(
-                <ChatMessage
-                  message={message}
-                  isNew
-                />,
-              )}`,
+              `elements ${Html.text(ChatMessage(message, true))}`,
             ],
           })),
         )
