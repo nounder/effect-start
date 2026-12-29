@@ -44,6 +44,7 @@ import * as Entity from "./Entity.ts"
 import * as Html from "./Html.ts"
 import * as RouteBody from "./internal/RouteBody.ts"
 import * as RouteMap from "./internal/RouteMap.ts"
+import type * as RouteMeta from "./internal/RouteMeta.ts"
 import * as RouteMount from "./internal/RouteMount.ts"
 import type * as Values from "./internal/Values.ts"
 
@@ -156,7 +157,8 @@ export const text = RouteBody.build<string, "text">({
 
 /**
  * Renders HTML builders or streams of fragments. Top-level strings are already HTML; use
- * `h.text(value)` for untrusted text. Layouts can embed `yield* next.html`.
+ * `h.text(value)` for untrusted text. Layouts can embed `yield* next.html` and read the merged
+ * document builders with `yield* next.meta`.
  */
 export const html = RouteBody.build<Html.Element, string, "html">({
   format: "html",
@@ -198,6 +200,7 @@ export function redirect(
 export { filter } from "./internal/RouteHook.ts"
 export { link } from "./internal/RouteLink.ts"
 export { make as map } from "./internal/RouteMap.ts"
+export { type Meta, meta } from "./internal/RouteMeta.ts"
 export {
   del,
   describe,
@@ -346,7 +349,7 @@ export class Request extends Context.Service<Request, globalThis.Request>()(
 
 /** Context shared across handlers per request. */
 export const RouteContext = Context.Reference("effect-start/RouteContext", {
-  defaultValue: () => ({
+  defaultValue: (): { context: Record<string, unknown>; meta?: RouteMeta.Collection } => ({
     context: Object.freeze({}) as Record<string, unknown>,
   }),
 })

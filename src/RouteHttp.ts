@@ -19,6 +19,7 @@ import type * as Http from "./internal/Http.ts"
 import type * as PathPattern from "./internal/PathPattern.ts"
 import type * as RouteBody from "./internal/RouteBody.ts"
 import * as RouteMap from "./internal/RouteMap.ts"
+import * as RouteMeta from "./internal/RouteMeta.ts"
 import type * as RouteMount from "./internal/RouteMount.ts"
 import * as StreamExtra from "./internal/StreamExtra.ts"
 import * as Route from "./Route.ts"
@@ -157,7 +158,9 @@ const runRoutes = (
   routes: Array<UnboundedRouteWithMethod>,
   format?: RouteBody.Format,
 ): Effect.Effect<Entity.Entity<unknown>, unknown, unknown> =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
+    const ref = yield* Route.RouteContext
+    if (format === "html") ref.meta = new RouteMeta.Collection()
     let index = 0
     const runNext = (): Effect.Effect<Entity.Entity<unknown>, unknown, unknown> => {
       if (index >= routes.length) {
@@ -170,17 +173,15 @@ const runRoutes = (
       if (descriptor.format && descriptor.format !== "*" && descriptor.format !== format)
         return runNext()
       return Effect.gen(function* () {
-        const ref = yield* Route.RouteContext
         ref.context = { ...ref.context, ...descriptor }
-        return yield* (route.handler as Handler)(
-          ref.context,
-          Entity.effect(Effect.suspend(runNext)),
-        )
+        const run = Effect.suspend(runNext)
+        const next =
+          ref.meta && descriptor.format === "html" ? yield* ref.meta.next(run) : Entity.effect(run)
+        return yield* (route.handler as Handler)(ref.context, next)
       })
     }
-    return Effect.map(runNext(), (result) =>
-      Entity.isEntity(result) ? result : Entity.make(result, { status: 200 }),
-    )
+    const result = yield* runNext()
+    return Entity.isEntity(result) ? result : Entity.make(result, { status: 200 })
   })
 
 const withRequest = (

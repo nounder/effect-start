@@ -28,6 +28,7 @@ type VoidTag = Ui.VoidTag | (typeof empty)[number]
 /** Only methods meaningful without mounting a component or running a browser host. */
 export type Builder<Tag extends string> = View.BuilderRef<never> &
   Pipeable.Pipeable & {
+    readonly "~Tag"?: Tag
     id(id: string): Builder<Tag>
     key(key: string): Builder<Tag>
     class(...tokens: ReadonlyArray<Ui.ClassToken>): Builder<Tag>
