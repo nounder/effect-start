@@ -147,7 +147,14 @@ test.it("persists every request span and exposes the complete trace in Studio's 
     test.expect(listResponse.status).toBe(200)
 
     const list = new JSDOM(yield* listResponse.text).window.document
+    const search = list.querySelector('input[name="traceSearch"]')
 
+    test.expect(list.querySelector("base")?.getAttribute("href")).toBe("/studio/")
+    test.expect(search?.getAttribute("data-bind")).toBe("traceSearch")
+    test
+      .expect(search?.getAttribute("data-on:input__debounce.400ms"))
+      .toContain('url.searchParams.set("traceSearch"')
+    test.expect(list.querySelector('#trace-names option[value="widgets.load"]')).not.toBeNull()
     test
       .expect(list.querySelector(`#trace-${result.traceId}`)?.getAttribute("href"))
       .toBe(`/studio/traces/${result.traceId}`)

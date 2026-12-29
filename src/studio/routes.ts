@@ -15,7 +15,9 @@ import * as StudioContext from "./internal/StudioContext.ts"
 import * as StudioSql from "./internal/StudioSql.ts"
 import * as StudioProcess from "./StudioProcess.ts"
 import * as StudioStore from "./StudioStore.ts"
-import * as Ui from "./ui.tsx"
+import * as Ui from "./ui.ts"
+
+const h = Html.h
 
 const METRICS_HISTORY_MS = 120_000
 
@@ -55,24 +57,18 @@ export default Route.map({
       }
       const bundle = yield* Bundle.Bundle
       const base = studio.path.endsWith("/") ? studio.path : `${studio.path}/`
-      return (
-        <html style="height: 100%">
-          <head>
-            <title>Effect Studio</title>
-            <meta
-              name="viewport"
-              content="width=device-width, initial-scale=1"
-            />
-            <base href={base} />
-            <style>{css}</style>
-            <script
-              type="module"
-              src={bundle.resolve("effect-start/datastar")}
-            />
-          </head>
-          <body>{yield* next.html}</body>
-        </html>
-      )
+      return h.html
+        .attr("style", "height: 100%")
+        .children(
+          h.head(
+            h.title("Effect Studio"),
+            h.meta.attrs({ name: "viewport", content: "width=device-width, initial-scale=1" }),
+            h.base.attrs({ href: base }),
+            h.style(css),
+            h.script.attrs({ type: "module", src: bundle.resolve("effect-start/datastar") }),
+          ),
+          h.body(yield* next.html),
+        )
     }),
   ),
 
@@ -122,67 +118,49 @@ export default Route.map({
         spans = spans.filter((s) => s.name.toLowerCase().startsWith(lower))
       }
 
-      const body = (
-        <form
-          id="page-traces"
-          data-signals={{ traceSearch: search }}
-          style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0"
-        >
-          <div class="tab-header">Traces</div>
-          <div class="filter-bar">
-            <input
-              type="text"
-              name="traceSearch"
-              placeholder="Search..."
-              list="trace-names"
-              value={search}
-              data-bind="traceSearch"
-              {...{
-                "data-on:input__debounce.400ms": (c) => {
-                  const url = new URL(location.href)
-                  url.searchParams.set("traceSearch", String(c.signals.traceSearch ?? ""))
-                  return c.actions.get(url.toString(), {
-                    headers: { Accept: "text/html" },
-                  })
-                },
-              }}
-            />
-            <datalist id="trace-names">
-              {names.map((n) => (
-                <option value={n} />
-              ))}
-            </datalist>
-          </div>
-          <div
-            id="traces-container"
-            class="tab-body"
-          >
-            <Ui.TraceGroups
-              prefix={studio.path}
-              spans={spans}
-            />
-          </div>
-          <div
-            data-effect={(c) => {
+      const body = h.form
+        .attrs({
+          id: "page-traces",
+          "data-signals": { traceSearch: search },
+          style: "display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0",
+        })
+        .children(
+          h.div.class("tab-header").children("Traces"),
+          h.div.class("filter-bar").children(
+            h.input.attrs({
+              type: "text",
+              name: "traceSearch",
+              placeholder: "Search...",
+              list: "trace-names",
+              value: search,
+              "data-bind": "traceSearch",
+              "data-on:input__debounce.400ms": (c) => {
+                const url = new URL(location.href)
+                url.searchParams.set("traceSearch", String(c.signals.traceSearch ?? ""))
+                return c.actions.get(url.toString(), {
+                  headers: { Accept: "text/html" },
+                })
+              },
+            }),
+            h.datalist.id("trace-names").children(names.map((n) => h.option.attr("value", n))),
+          ),
+          h.div
+            .id("traces-container")
+            .class("tab-body")
+            .children(Ui.TraceGroups({ prefix: studio.path, spans })),
+          h.div.attrs({
+            "data-effect": (c) => {
               const u = new URL("traces", location.href)
               u.searchParams.set("traceSearch", String(c.signals.traceSearch ?? ""))
               c.actions.get(u.pathname + u.search)
-            }}
-          />
-        </form>
-      )
+            },
+          }),
+        )
 
       if (request.headers.get("datastar-request") === "true") {
         return body
       }
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="traces"
-        >
-          {body}
-        </Ui.Shell>
-      )
+      return Ui.Shell({ prefix: studio.path, active: "traces", children: body })
     }),
     Route.sse((ctx) =>
       Effect.gen(function* () {
@@ -208,12 +186,10 @@ export default Route.map({
               if (search) {
                 spans = spans.filter((s) => s.name.toLowerCase().startsWith(search))
               }
-              const html = Html.text(
-                <Ui.TraceGroups
-                  prefix={studio.path}
-                  spans={spans}
-                />,
-              ).replace(/\n/g, "")
+              const html = Html.text(Ui.TraceGroups({ prefix: studio.path, spans })).replace(
+                /\n/g,
+                "",
+              )
               return {
                 event: "datastar-patch-elements",
                 data: `selector #traces-container\nmode inner\nelements ${html}`,
@@ -241,20 +217,19 @@ export default Route.map({
     Route.html(function* (ctx) {
       const studio = yield* StudioContext.Studio
       const traceId = ctx.pathParams.id
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="traces"
-        >
-          <div
-            id="trace-detail"
-            style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0"
-          >
-            {yield* renderTraceDetail(traceId)}
-          </div>
-          <div data-init={(c) => c.actions.get(location.pathname)} />
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "traces",
+        children: [
+          h.div
+            .attrs({
+              id: "trace-detail",
+              style: "display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0",
+            })
+            .children(yield* renderTraceDetail(traceId)),
+          h.div.attrs({ "data-init": (c) => c.actions.get(location.pathname) }),
+        ],
+      })
     }),
     Route.sse((ctx) =>
       Effect.gen(function* () {
@@ -293,21 +268,18 @@ export default Route.map({
     Route.html(function* () {
       const studio = yield* StudioContext.Studio
       const series = yield* StudioStore.latestMetricsWithHistory(METRICS_HISTORY_MS)
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="metrics"
-        >
-          <div class="tab-header">Metrics</div>
-          <div
-            id="metrics-container"
-            class="tab-body metrics-grid"
-          >
-            <Ui.MetricsGrid series={series} />
-          </div>
-          <div data-init={(c) => c.actions.get("metrics")} />
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "metrics",
+        children: [
+          h.div.class("tab-header").children("Metrics"),
+          h.div
+            .id("metrics-container")
+            .class("tab-body metrics-grid")
+            .children(Ui.MetricsGrid({ series })),
+          h.div.attrs({ "data-init": (c) => c.actions.get("metrics") }),
+        ],
+      })
     }),
     Route.sse(
       Effect.gen(function* () {
@@ -318,7 +290,7 @@ export default Route.map({
           Stream.mapEffect(() =>
             StudioStore.latestMetricsWithHistory(METRICS_HISTORY_MS).pipe(
               Effect.map((series) => {
-                const html = Html.text(<Ui.MetricsGrid series={series} />).replace(/\n/g, "")
+                const html = Html.text(Ui.MetricsGrid({ series })).replace(/\n/g, "")
                 return {
                   event: "datastar-patch-elements",
                   data: `selector #metrics-container\nmode inner\nelements ${html}`,
@@ -352,71 +324,20 @@ export default Route.map({
       }
       logs = logs.reverse()
 
-      const body = (
-        <form
-          id="page-logs"
-          data-signals={{ logLevel: level, logSearch: search }}
-          style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0"
-        >
-          <div class="tab-header">Logs</div>
-          <div class="filter-bar">
-            <select
-              name="logLevel"
-              data-bind="logLevel"
-              data-on:change={(c) => {
-                const url = new URL(location.href)
-                url.searchParams.set("logLevel", String(c.signals.logLevel ?? ""))
-                url.searchParams.set("logSearch", String(c.signals.logSearch ?? ""))
-                return c.actions.get(url.toString(), {
-                  headers: { Accept: "text/html" },
-                })
-              }}
-            >
-              <option
-                value=""
-                selected={level === ""}
-              >
-                All levels
-              </option>
-              <option
-                value="DEBUG"
-                selected={level === "DEBUG"}
-              >
-                DEBUG
-              </option>
-              <option
-                value="INFO"
-                selected={level === "INFO"}
-              >
-                INFO
-              </option>
-              <option
-                value="WARNING"
-                selected={level === "WARNING"}
-              >
-                WARNING
-              </option>
-              <option
-                value="ERROR"
-                selected={level === "ERROR"}
-              >
-                ERROR
-              </option>
-              <option
-                value="FATAL"
-                selected={level === "FATAL"}
-              >
-                FATAL
-              </option>
-            </select>
-            <input
-              type="text"
-              name="logSearch"
-              placeholder="Search..."
-              value={search}
-              data-bind="logSearch"
-              {...{
-                "data-on:input__debounce.400ms": (c) => {
+      const body = h.form
+        .attrs({
+          id: "page-logs",
+          "data-signals": { logLevel: level, logSearch: search },
+          style: "display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0",
+        })
+        .children(
+          h.div.class("tab-header").children("Logs"),
+          h.div.class("filter-bar").children(
+            h.select
+              .attrs({
+                name: "logLevel",
+                "data-bind": "logLevel",
+                "data-on:change": (c) => {
                   const url = new URL(location.href)
                   url.searchParams.set("logLevel", String(c.signals.logLevel ?? ""))
                   url.searchParams.set("logSearch", String(c.signals.logSearch ?? ""))
@@ -424,42 +345,51 @@ export default Route.map({
                     headers: { Accept: "text/html" },
                   })
                 },
-              }}
-            />
-          </div>
-          <div
-            id="logs-container"
-            class="tab-body"
-          >
-            {logs.map((l) => (
-              <Ui.LogLine
-                prefix={studio.path}
-                log={l}
-              />
-            ))}
-          </div>
-          <div
-            data-effect={(c) => {
+              })
+              .children(
+                h.option.attrs({ value: "", selected: level === "" }).children("All levels"),
+                h.option.attrs({ value: "DEBUG", selected: level === "DEBUG" }).children("DEBUG"),
+                h.option.attrs({ value: "INFO", selected: level === "INFO" }).children("INFO"),
+                h.option
+                  .attrs({ value: "WARNING", selected: level === "WARNING" })
+                  .children("WARNING"),
+                h.option.attrs({ value: "ERROR", selected: level === "ERROR" }).children("ERROR"),
+                h.option.attrs({ value: "FATAL", selected: level === "FATAL" }).children("FATAL"),
+              ),
+            h.input.attrs({
+              type: "text",
+              name: "logSearch",
+              placeholder: "Search...",
+              value: search,
+              "data-bind": "logSearch",
+              "data-on:input__debounce.400ms": (c) => {
+                const url = new URL(location.href)
+                url.searchParams.set("logLevel", String(c.signals.logLevel ?? ""))
+                url.searchParams.set("logSearch", String(c.signals.logSearch ?? ""))
+                return c.actions.get(url.toString(), {
+                  headers: { Accept: "text/html" },
+                })
+              },
+            }),
+          ),
+          h.div
+            .id("logs-container")
+            .class("tab-body")
+            .children(logs.map((l) => Ui.LogLine({ prefix: studio.path, log: l }))),
+          h.div.attrs({
+            "data-effect": (c) => {
               const u = new URL("logs", location.href)
               u.searchParams.set("logLevel", String(c.signals.logLevel ?? ""))
               u.searchParams.set("logSearch", String(c.signals.logSearch ?? ""))
               c.actions.get(u.pathname + u.search)
-            }}
-          />
-        </form>
-      )
+            },
+          }),
+        )
 
       if (request.headers.get("datastar-request") === "true") {
         return body
       }
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="logs"
-        >
-          {body}
-        </Ui.Shell>
-      )
+      return Ui.Shell({ prefix: studio.path, active: "logs", children: body })
     }),
     Route.sse((ctx) =>
       Effect.gen(function* () {
@@ -471,12 +401,10 @@ export default Route.map({
           Stream.filter((e) => !level || e.log.level === level),
           Stream.filter((e) => !search || e.log.message.toLowerCase().includes(search)),
           Stream.map((e) => {
-            const html = Html.text(
-              <Ui.LogLine
-                prefix={studio.path}
-                log={e.log}
-              />,
-            ).replace(/\n/g, "")
+            const html = Html.text(Ui.LogLine({ prefix: studio.path, log: e.log })).replace(
+              /\n/g,
+              "",
+            )
             return {
               event: "datastar-patch-elements",
               data: `selector #logs-container\nmode prepend\nelements ${html}`,
@@ -521,69 +449,49 @@ export default Route.map({
       }
       errors = errors.reverse()
 
-      const body = (
-        <form
-          id="page-errors"
-          data-signals={{ errorSearch: search }}
-          style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0"
-        >
-          <div class="tab-header">Errors</div>
-          <div class="filter-bar">
-            <input
-              type="text"
-              name="errorSearch"
-              placeholder="Search..."
-              list="error-tags"
-              value={search}
-              data-bind="errorSearch"
-              {...{
-                "data-on:input__debounce.400ms": (c) => {
-                  const url = new URL(location.href)
-                  url.searchParams.set("errorSearch", String(c.signals.errorSearch ?? ""))
-                  return c.actions.get(url.toString(), {
-                    headers: { Accept: "text/html" },
-                  })
-                },
-              }}
-            />
-            <datalist id="error-tags">
-              {sortedTags.map((t) => (
-                <option value={t} />
-              ))}
-            </datalist>
-          </div>
-          <div
-            id="errors-list"
-            class="tab-body"
-          >
-            {errors.map((e) => (
-              <Ui.ErrorLine
-                prefix={studio.path}
-                error={e}
-              />
-            ))}
-          </div>
-          <div
-            data-effect={(c) => {
+      const body = h.form
+        .attrs({
+          id: "page-errors",
+          "data-signals": { errorSearch: search },
+          style: "display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0",
+        })
+        .children(
+          h.div.class("tab-header").children("Errors"),
+          h.div.class("filter-bar").children(
+            h.input.attrs({
+              type: "text",
+              name: "errorSearch",
+              placeholder: "Search...",
+              list: "error-tags",
+              value: search,
+              "data-bind": "errorSearch",
+              "data-on:input__debounce.400ms": (c) => {
+                const url = new URL(location.href)
+                url.searchParams.set("errorSearch", String(c.signals.errorSearch ?? ""))
+                return c.actions.get(url.toString(), {
+                  headers: { Accept: "text/html" },
+                })
+              },
+            }),
+            h.datalist.id("error-tags").children(sortedTags.map((t) => h.option.attr("value", t))),
+          ),
+          h.div
+            .id("errors-list")
+            .class("tab-body")
+            .children(errors.map((e) => Ui.ErrorLine({ prefix: studio.path, error: e }))),
+          h.div.attrs({
+            "data-effect": (c) => {
               const u = new URL("errors", location.href)
               u.searchParams.set("errorSearch", String(c.signals.errorSearch ?? ""))
               c.actions.get(u.pathname + u.search)
-            }}
-          />
-        </form>
-      )
+            },
+          }),
+        )
 
       if (request.headers.get("datastar-request") === "true") {
         return body
       }
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="errors"
-        >
-          {body}
-        </Ui.Shell>
-      )
+      return Ui.Shell({ prefix: studio.path, active: "errors", children: body })
     }),
     Route.sse((ctx) =>
       Effect.gen(function* () {
@@ -601,12 +509,10 @@ export default Route.map({
             return firstLine.toLowerCase().includes(search)
           }),
           Stream.map((e) => {
-            const html = Html.text(
-              <Ui.ErrorLine
-                prefix={studio.path}
-                error={e.error}
-              />,
-            ).replace(/\n/g, "")
+            const html = Html.text(Ui.ErrorLine({ prefix: studio.path, error: e.error })).replace(
+              /\n/g,
+              "",
+            )
             return {
               event: "datastar-patch-elements",
               data: `selector #errors-list\nmode prepend\nelements ${html}`,
@@ -623,26 +529,20 @@ export default Route.map({
       const logs = yield* StudioStore.allLogs()
       const spans = yield* StudioStore.allSpans()
       const fibers = Ui.collectFibers(logs, spans)
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="fibers"
-        >
-          <div style="display:flex;flex-direction:column;flex:1;overflow:hidden">
-            <div class="tab-header">Fibers</div>
-            <div
-              id="fibers-container"
-              class="tab-body"
-            >
-              <Ui.FiberList
-                fibers={fibers}
-                prefix={studio.path}
-              />
-            </div>
-            <div data-init={(c) => c.actions.get("fibers")} />
-          </div>
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "fibers",
+        children: h.div
+          .attr("style", "display:flex;flex-direction:column;flex:1;overflow:hidden")
+          .children(
+            h.div.class("tab-header").children("Fibers"),
+            h.div
+              .id("fibers-container")
+              .class("tab-body")
+              .children(Ui.FiberList({ fibers, prefix: studio.path })),
+            h.div.attrs({ "data-init": (c) => c.actions.get("fibers") }),
+          ),
+      })
     }),
     Route.sse(
       Effect.gen(function* () {
@@ -656,12 +556,10 @@ export default Route.map({
               const logs = yield* StudioStore.allLogs()
               const spans = yield* StudioStore.allSpans()
               const fibers = Ui.collectFibers(logs, spans)
-              const html = Html.text(
-                <Ui.FiberList
-                  fibers={fibers}
-                  prefix={studio.path}
-                />,
-              ).replace(/\n/g, "")
+              const html = Html.text(Ui.FiberList({ fibers, prefix: studio.path })).replace(
+                /\n/g,
+                "",
+              )
               return {
                 event: "datastar-patch-elements",
                 data: `selector #fibers-container\nmode inner\nelements ${html}`,
@@ -680,20 +578,19 @@ export default Route.map({
       const fiberId = ctx.pathParams.id
       const fiberName =
         fiberId.startsWith("#") || fiberId.startsWith("otlp:") ? fiberId : `#${fiberId}`
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="fibers"
-        >
-          <div
-            id="fiber-detail"
-            style="display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0"
-          >
-            {yield* renderFiberDetail(fiberName)}
-          </div>
-          <div data-init={(c) => c.actions.get(location.pathname)} />
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "fibers",
+        children: [
+          h.div
+            .attrs({
+              id: "fiber-detail",
+              style: "display:flex;flex-direction:column;flex:1;overflow:hidden;min-width:0",
+            })
+            .children(yield* renderFiberDetail(fiberName)),
+          h.div.attrs({ "data-init": (c) => c.actions.get(location.pathname) }),
+        ],
+      })
     }),
     Route.sse((ctx) =>
       Effect.gen(function* () {
@@ -738,17 +635,14 @@ export default Route.map({
         }
       })
 
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="routes"
-        >
-          <div class="tab-header">Routes</div>
-          <div class="tab-body">
-            <Ui.RouteList routes={infos} />
-          </div>
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "routes",
+        children: [
+          h.div.class("tab-header").children("Routes"),
+          h.div.class("tab-body").children(Ui.RouteList({ routes: infos })),
+        ],
+      })
     }),
   ),
 
@@ -758,30 +652,24 @@ export default Route.map({
       const series = yield* StudioStore.processSeries(METRICS_HISTORY_MS)
       const info = StudioProcess.processInfo()
       const hasData = Object.keys(series.latest).length > 0
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="system"
-        >
-          <div style="display:flex;flex-direction:column;flex:1;overflow:hidden">
-            <div class="tab-header">System</div>
-            <div
-              id="system-container"
-              class="tab-body"
-            >
-              {hasData ? (
-                <Ui.SystemStatsView
-                  info={info}
-                  series={series}
-                />
-              ) : (
-                <div class="empty">Waiting for system data...</div>
-              )}
-            </div>
-            <div data-init={(c) => c.actions.get("system")} />
-          </div>
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "system",
+        children: h.div
+          .attr("style", "display:flex;flex-direction:column;flex:1;overflow:hidden")
+          .children(
+            h.div.class("tab-header").children("System"),
+            h.div
+              .id("system-container")
+              .class("tab-body")
+              .children(
+                hasData
+                  ? Ui.SystemStatsView({ info, series })
+                  : h.div.class("empty").children("Waiting for system data..."),
+              ),
+            h.div.attrs({ "data-init": (c) => c.actions.get("system") }),
+          ),
+      })
     }),
     Route.sse(
       Effect.gen(function* () {
@@ -793,12 +681,7 @@ export default Route.map({
             StudioStore.processSeries(METRICS_HISTORY_MS).pipe(
               Effect.map((series) => {
                 const info = StudioProcess.processInfo()
-                const html = Html.text(
-                  <Ui.SystemStatsView
-                    info={info}
-                    series={series}
-                  />,
-                ).replace(/\n/g, "")
+                const html = Html.text(Ui.SystemStatsView({ info, series })).replace(/\n/g, "")
                 return {
                   event: "datastar-patch-elements",
                   data: `selector #system-container\nmode inner\nelements ${html}`,
@@ -817,17 +700,14 @@ export default Route.map({
       const studio = yield* StudioContext.Studio
       const ctx = yield* Effect.context<never>()
       const services = Ui.collectServices(ctx.mapUnsafe)
-      return (
-        <Ui.Shell
-          prefix={studio.path}
-          active="services"
-        >
-          <div class="tab-header">Services ({services.length})</div>
-          <div class="tab-body">
-            <Ui.ServiceList services={services} />
-          </div>
-        </Ui.Shell>
-      )
+      return Ui.Shell({
+        prefix: studio.path,
+        active: "services",
+        children: [
+          h.div.class("tab-header").children("Services (", services.length, ")"),
+          h.div.class("tab-body").children(Ui.ServiceList({ services })),
+        ],
+      })
     }),
   ),
 })
@@ -845,13 +725,7 @@ function renderTraceDetail(traceId: string) {
   return Effect.gen(function* () {
     const studio = yield* StudioContext.Studio
     const data = yield* traceData(traceId)
-    return (
-      <Ui.TraceDetail
-        prefix={studio.path}
-        spans={data.spans}
-        logs={data.logs}
-      />
-    )
+    return Ui.TraceDetail({ prefix: studio.path, spans: data.spans, logs: data.logs })
   })
 }
 
@@ -939,16 +813,14 @@ function renderFiberDetail(fiberName: string) {
           }
         : undefined
 
-    return (
-      <Ui.FiberDetail
-        prefix={studio.path}
-        fiberId={fiberName}
-        logs={logs}
-        spans={spans}
-        status={hasRecent ? "alive" : "dead"}
-        parents={parents}
-        context={context}
-      />
-    )
+    return Ui.FiberDetail({
+      prefix: studio.path,
+      fiberId: fiberName,
+      logs,
+      spans,
+      status: hasRecent ? "alive" : "dead",
+      parents,
+      context,
+    })
   }).pipe(Effect.withTracerEnabled(false))
 }

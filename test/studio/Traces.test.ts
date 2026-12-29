@@ -1,7 +1,7 @@
 import * as test from "bun:test"
 import * as Html from "../../src/Html.ts"
 import type * as Tracing from "../../src/internal/Tracing.ts"
-import * as Traces from "../../src/studio/ui.tsx"
+import * as Traces from "../../src/studio/ui.ts"
 
 function makeSpan(
   options: Partial<Tracing.Span> & Pick<Tracing.Span, "spanId" | "traceId" | "name">,
@@ -54,13 +54,7 @@ test.it("TraceDetail renders cyclic spans without recursing forever", () => {
     }),
   ]
 
-  const html = Html.text(
-    <Traces.TraceDetail
-      prefix="/studio"
-      spans={spans}
-      logs={[]}
-    />,
-  )
+  const html = Html.text(Traces.TraceDetail({ prefix: "/studio", spans, logs: [] }))
 
   test.expect(html).toContain("root-ish")
   test.expect(html).toContain("middle")
@@ -70,9 +64,9 @@ test.it("TraceDetail renders cyclic spans without recursing forever", () => {
 
 test.it("TraceGroup hides duration while root span is running", () => {
   const html = Html.text(
-    <Traces.TraceGroup
-      prefix="/studio"
-      spans={[
+    Traces.TraceGroup({
+      prefix: "/studio",
+      spans: [
         makeSpan({
           spanId: "1",
           traceId: "99",
@@ -80,8 +74,8 @@ test.it("TraceGroup hides duration while root span is running", () => {
           startTime: BigInt(Date.now()) * 1_000_000n,
           status: "started",
         }),
-      ]}
-    />,
+      ],
+    }),
   )
 
   test.expect(html).not.toContain("0µs")
@@ -90,9 +84,9 @@ test.it("TraceGroup hides duration while root span is running", () => {
 
 test.it("TraceDetail hides duration labels while spans are running", () => {
   const html = Html.text(
-    <Traces.TraceDetail
-      prefix="/studio"
-      spans={[
+    Traces.TraceDetail({
+      prefix: "/studio",
+      spans: [
         makeSpan({
           spanId: "1",
           traceId: "99",
@@ -108,9 +102,9 @@ test.it("TraceDetail hides duration labels while spans are running", () => {
           startTime: BigInt(Date.now() - 50) * 1_000_000n,
           status: "started",
         }),
-      ]}
-      logs={[]}
-    />,
+      ],
+      logs: [],
+    }),
   )
 
   test.expect(html).not.toContain("wf-dur")
