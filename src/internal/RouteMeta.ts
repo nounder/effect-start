@@ -10,9 +10,9 @@ import * as RouteMount from "./RouteMount.ts"
 export interface Meta {
   readonly title?: string
   readonly titleTemplate?: (title: string) => string
-  readonly html?: Html.Builder<"html">
-  readonly head?: Html.Builder<"head">
-  readonly body?: Html.Builder<"body">
+  readonly html?: Html.Attributes<"html">
+  readonly head?: ReadonlyArray<Html.Element>
+  readonly body?: Html.Attributes<"body">
 }
 
 export interface Resolved {
@@ -82,31 +82,26 @@ function identity(node: View.Node<never>): string | undefined {
   return key === undefined ? undefined : `${node.tag} key:${key}`
 }
 
-function merge(layers: ReadonlyArray<Meta>): Resolved {
-  const attrs: Record<"html" | "head" | "body", Record<string, string>> = {
-    html: {},
-    head: {},
-    body: {},
+function mergeAttributes<A extends { class?: string }>(previous: A, next: A): A {
+  const attrs = { ...previous, ...next }
+  if (previous.class && next.class !== undefined) {
+    const tokens = `${previous.class} ${next.class}`.trim().split(/\s+/)
+    attrs.class = [...new Set(tokens)].join(" ")
   }
+  return attrs
+}
+
+function merge(layers: ReadonlyArray<Meta>): Resolved {
+  let html: Html.Attributes<"html"> = {}
+  let body: Html.Attributes<"body"> = {}
   const children = new Map<string | number, View.Node<never>>()
   for (const layer of layers) {
-    for (const tag of ["html", "head", "body"] as const) {
-      const builder = layer[tag]
-      if (!builder) continue
-      const node = View.toNode(builder)
-      if (node._tag !== "Element" || node.tag !== tag)
-        throw new TypeError(`Expected h.${tag} in Route.meta`)
-      if (Object.keys(node.props).length || (tag !== "head" && node.children.length))
-        throw new TypeError(`Use attributes on h.${tag} and put page content in Route.html`)
-      const previous = attrs[tag]
-      const current = { ...previous, ...node.attrs }
-      if (previous.class && node.attrs.class !== undefined) {
-        const tokens = `${previous.class} ${node.attrs.class}`.trim().split(/\s+/)
-        current.class = [...new Set(tokens)].join(" ")
-      }
-      attrs[tag] = current
-      for (const child of node.children) children.set(identity(child) ?? children.size, child)
-    }
+    if (layer.html) html = mergeAttributes(html, layer.html)
+    if (layer.body) body = mergeAttributes(body, layer.body)
+    if (!layer.head) continue
+    const head = View.toNode(Html.h.head(...layer.head))
+    if (head._tag !== "Element") continue
+    for (const child of head.children) children.set(identity(child) ?? children.size, child)
   }
   let title: string | undefined
   for (let i = layers.length - 1; i >= 0; i--) {
@@ -120,10 +115,8 @@ function merge(layers: ReadonlyArray<Meta>): Resolved {
   children.delete("meta charset")
   return {
     title,
-    html: Html.h.html.attrs(attrs.html),
-    head: Html.h.head
-      .attrs(attrs.head)
-      .children(charset, title !== undefined && Html.h.title(title), ...children.values()),
-    body: Html.h.body.attrs(attrs.body),
+    html: Html.h.html.attrs(html),
+    head: Html.h.head(charset, title !== undefined && Html.h.title(title), ...children.values()),
+    body: Html.h.body.attrs(body),
   }
 }

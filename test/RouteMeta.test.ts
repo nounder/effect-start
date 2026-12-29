@@ -21,12 +21,12 @@ test.it("merges nested metadata and renders the page once", () =>
         Route.meta({
           title: "Tasks",
           titleTemplate: (title) => `${title} · Tasks`,
-          html: h.html.attrs({ lang: "en", class: "dark" }),
-          head: h.head(
+          html: { lang: "en", class: "dark" },
+          head: [
             h.meta.attr("charset", "utf-8"),
             h.meta.attrs({ name: "description", content: "Default" }),
-          ),
-          body: h.body.class("app").attr("data-page", "root"),
+          ],
+          body: { class: "app", "data-page": "root" },
         }),
         layout,
       ),
@@ -42,9 +42,9 @@ test.it("merges nested metadata and renders the page once", () =>
           Route.filter((ctx) => ({ context: { project: `A & ${ctx.pathParams.id}` } })),
           Route.meta((ctx) => ({
             title: ctx.project,
-            html: h.html.attr("lang", "pl"),
-            head: h.head(h.meta.attrs({ name: "description", content: ctx.project })),
-            body: h.body.class("app project").attr("data-page", ctx.pathParams.id),
+            html: { lang: "pl", dir: "ltr" },
+            head: [h.meta.attrs({ name: "description", content: ctx.project })],
+            body: { class: "app project", "data-page": ctx.pathParams.id },
           })),
           Route.html(function* (ctx) {
             renders++
@@ -58,7 +58,7 @@ test.it("merges nested metadata and renders the page once", () =>
     test
       .expect(yield* response.text)
       .toBe(
-        '<html lang="pl" class="dark"><head><meta charset="utf-8">' +
+        '<html lang="pl" class="dark" dir="ltr"><head><meta charset="utf-8">' +
           "<title>A &amp; B · Projects · Tasks</title>" +
           '<meta name="description" content="A &amp; B"></head>' +
           '<body class="app project" data-page="B"><main><h1>A &amp; B</h1></main></body></html>',
@@ -98,7 +98,7 @@ test.it("keeps dynamic metadata local to each request and can read it before the
           const lang = request.headers.get("x-lang")!
           calls++
           yield* Effect.yieldNow
-          return { title: lang, titleTemplate: (t) => `${t}!`, html: h.html.attr("lang", lang) }
+          return { title: lang, titleTemplate: (t) => `${t}!`, html: { lang } }
         }),
         Route.html(Stream.make(h.p("Hello"))),
       ),
@@ -128,22 +128,22 @@ test.it("replaces head entries in place, preserving attributes and unkeyed eleme
       Route.get(
         layout,
         Route.meta({
-          head: h.head(
+          head: [
             css,
             h.link.attrs({ rel: "canonical", href: "/" }),
             h.meta.attrs({ property: "og:title", content: "Old" }),
             h.style("body{}"),
             h.script.key("app").attr("src", "/old.js"),
-          ),
+          ],
         }),
         Route.meta({
-          head: h.head(
+          head: [
             css.attr("media", "screen"),
             h.link.attrs({ rel: "canonical", href: "/page" }),
             h.meta.attrs({ property: "og:title", content: "New" }),
             h.style("p{}"),
             h.script.key("app").attr("src", "/new.js"),
-          ),
+          ],
         }),
         Route.html(""),
       ),
@@ -185,12 +185,28 @@ test.it("does not negotiate HTML or evaluate metadata for other formats", () =>
   }).pipe(Effect.runPromise),
 )
 
-test.it("checks document builders by tag", () => {
-  test.expectTypeOf<Route.Meta["html"]>().toEqualTypeOf<Html.Builder<"html"> | undefined>()
-  // @ts-expect-error a head builder is not a body
-  Route.meta({ body: h.head })
-  // @ts-expect-error head is a builder, not a list of tags
-  Route.meta({ head: [h.meta] })
+test.it("checks document attributes by tag", () => {
+  test.expectTypeOf<Route.Meta["html"]>().toEqualTypeOf<Html.Attributes<"html"> | undefined>()
+  test.expectTypeOf<Route.Meta["body"]>().toEqualTypeOf<Html.Attributes<"body"> | undefined>()
+  Route.meta({
+    html: { lang: "ar", dir: "rtl", "data-theme": "dark" },
+    body: {
+      class: "app",
+      onpageshow: (event) => {
+        test.expectTypeOf(event.currentTarget).toExtend<HTMLBodyElement>()
+        test.expectTypeOf(event.persisted).toEqualTypeOf<boolean>()
+      },
+    },
+    head: [h.link.attr("rel", "icon")],
+  })
+  // @ts-expect-error dir only accepts ltr, rtl or auto
+  Route.meta({ html: { dir: "left" } })
+  // @ts-expect-error pageshow belongs to body, not html
+  Route.meta({ html: { onpageshow: () => {} } })
+  // @ts-expect-error body has no href
+  Route.meta({ body: { href: "/" } })
+  // @ts-expect-error head takes an array
+  Route.meta({ head: h.head() })
 })
 
 test.it("infers all services needed by a metadata generator", () => {
@@ -199,7 +215,7 @@ test.it("infers all services needed by a metadata generator", () => {
   const routes = Route.get(
     Route.meta(function* (ctx) {
       test.expectTypeOf(ctx.method).toEqualTypeOf<"GET">()
-      return { title: yield* Name, html: h.html.attr("lang", yield* Locale) }
+      return { title: yield* Name, html: { lang: yield* Locale } }
     }),
     Route.html(""),
   )
