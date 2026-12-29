@@ -7,10 +7,10 @@ import * as Tabs from "../../ui/Tabs.ts"
 
 export default Route.get(
   Route.schemaPathParams({ owner: Schema.String }),
-  Route.schemaSearchParams({ tab: Schema.String }),
+  Route.schemaSearchParams({ tab: Schema.optional(Schema.String) }),
   Route.html(function* (ctx) {
     const { owner } = ctx.pathParams
-    const { tab } = ctx.searchParams
+    const tab = ctx.searchParams.tab ?? "repositories"
 
     const user = yield* Github.getUser(owner)
     const isOrg = user.type === "Organization"

@@ -8,10 +8,10 @@ import * as User from "../../../ui/User.ts"
 
 export default Route.get(
   Route.schemaPathParams({ org: Schema.String }),
-  Route.schemaSearchParams({ tab: Schema.String }),
+  Route.schemaSearchParams({ tab: Schema.optional(Schema.String) }),
   Route.html(function* (ctx) {
     const { org } = ctx.pathParams
-    const { tab } = ctx.searchParams
+    const tab = ctx.searchParams.tab ?? "repositories"
 
     const [orgInfo, repos, members] = yield* Effect.all([
       Github.getOrg(org),

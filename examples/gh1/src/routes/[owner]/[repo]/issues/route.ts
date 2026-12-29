@@ -8,10 +8,10 @@ import * as Tabs from "../../../../ui/Tabs.ts"
 
 export default Route.get(
   Route.schemaPathParams({ owner: Schema.String, repo: Schema.String }),
-  Route.schemaSearchParams({ state: Schema.String }),
+  Route.schemaSearchParams({ state: Schema.optional(Schema.String) }),
   Route.html(function* (ctx) {
     const { owner, repo } = ctx.pathParams
-    const { state } = ctx.searchParams
+    const state = ctx.searchParams.state ?? "open"
 
     const issues = yield* Github.getRepoIssues(owner, repo, {
       state,
