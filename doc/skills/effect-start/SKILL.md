@@ -3,7 +3,7 @@ name: effect-start
 description: Setup Effect Start app, server, layers, bundles, and routing.
 ---
 
-A minimal Effect Start app looks like this. `Store` and `UserRepo` stand in for your application code.
+A minimal Effect Start app looks like this:
 
 ```ts
 import { Effect, Schema, Stream } from "effect"
@@ -18,10 +18,6 @@ import {
   Unique,
 } from "effect-start"
 import * as RouteError from "effect-start/RouteError"
-
-function TodoItem(todo: { id: string; text: string; done: boolean }) {
-  return h.li.id(`todo-${todo.id}`).children(todo.done ? h.s(todo.text) : todo.text)
-}
 
 // define map of routes
 const routes = Route.map({
@@ -57,7 +53,13 @@ const routes = Route.map({
 
           return h.div(
             h.div("Items"),
-            h.ul.id("list").children(todos.map(TodoItem)),
+            h.ul
+              .id("list")
+              .children(
+                todos.map((todo) =>
+                  h.li.id(`todo-${todo.id}`).children(todo.done ? h.s(todo.text) : todo.text),
+                ),
+              ),
             h.form
               .attrs({ action: "/todos", method: "post" })
               .children(
@@ -88,7 +90,11 @@ const routes = Route.map({
               event: "patch",
               data: [
                 e._tag === "Add" ? "append #list" : `replaceWith #todo-${e.todo.id}`,
-                Html.text(TodoItem(e.todo)),
+                Html.text(
+                  h.li
+                    .id(`todo-${e.todo.id}`)
+                    .children(e.todo.done ? h.s(e.todo.text) : e.todo.text),
+                ),
               ],
             })),
           )

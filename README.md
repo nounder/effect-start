@@ -15,10 +15,6 @@ Create `server.ts`:
 ```ts
 import { h, Html, Route, Start } from "effect-start"
 
-function Greeting(name: string) {
-  return h.h1(`Hello, ${name}!`)
-}
-
 export default Start.pack(
   Route.layer({
     "/": Route.get(
@@ -28,7 +24,7 @@ export default Start.pack(
           .attrs({ lang: "en" })
           .children(
             h.head(h.meta.attrs({ charset: "utf-8" }), h.title("Effect Start")),
-            h.body(Greeting("world")),
+            h.body(h.h1("Hello, world!")),
           ),
       ]),
     ),
