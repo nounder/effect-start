@@ -1,13 +1,14 @@
 import * as test from "bun:test"
-import { Html } from "effect-start"
+import { h, Html } from "effect-start"
 import * as RouteHttp from "effect-start/RouteHttp"
 import * as JSDOM from "jsdom"
-import route from "./routes/route.tsx"
+import route from "./routes/route.ts"
 import {
   Breadcrumb,
   Carousel,
   Checkbox,
   Combobox,
+  CommandItem,
   ContextMenuTrigger,
   Dialog,
   DialogClose,
@@ -21,7 +22,8 @@ import {
   Sheet,
   Slider,
   Switch,
-} from "./ui.tsx"
+  Textarea,
+} from "./ui.ts"
 
 test.it("renders every showcase family with unique element IDs", async () => {
   const response = await RouteHttp.toWebHandler(route)(new Request("http://localhost/"))
@@ -29,6 +31,7 @@ test.it("renders every showcase family with unique element IDs", async () => {
   const ids = Array.from(document.querySelectorAll("[id]"), (element) => element.id)
 
   test.expect(new Set(ids).size).toBe(ids.length)
+  test.expect(document.querySelector("[children]")).toBeNull()
   test.expect(document.querySelectorAll(".preview-surface dialog").length).toBe(4)
   test
     .expect(document.querySelector("#framework-options option")?.getAttribute("value"))
@@ -38,34 +41,19 @@ test.it("renders every showcase family with unique element IDs", async () => {
 test.it("native controls participate in form submission", () => {
   const window = new JSDOM.JSDOM(
     Html.text(
-      <form>
-        <Checkbox
-          name="terms"
-          checked
-          value="accepted"
-        />
-        <Switch
-          name="updates"
-          checked
-          value="yes"
-        />
-        <Slider
-          name="volume"
-          value={65}
-          min={0}
-          max={100}
-        />
-        <NativeSelect name="framework">
-          <optgroup label="Frameworks">
-            <option value="effect">effect-start</option>
-          </optgroup>
-        </NativeSelect>
-        <Combobox
-          name="language"
-          value="TypeScript"
-          options={["TypeScript", "JavaScript"]}
-        />
-      </form>,
+      h.form(
+        Checkbox({ name: "terms", checked: true, value: "accepted" }),
+        Switch({ name: "updates", checked: true, value: "yes" }),
+        Slider({ name: "volume", value: 65, min: 0, max: 100 }),
+        NativeSelect({
+          name: "framework",
+          children: h.optgroup
+            .attrs({ label: "Frameworks" })
+            .children(h.option.attrs({ value: "effect" }).children("effect-start")),
+        }),
+        Combobox({ name: "language", value: "TypeScript", options: ["TypeScript", "JavaScript"] }),
+        Textarea({ name: "notes", value: "Use < and >" }),
+      ),
     ),
   ).window
   const values = new window.FormData(window.document.querySelector("form")!)
@@ -76,22 +64,35 @@ test.it("native controls participate in form submission", () => {
     volume: "65",
     framework: "effect",
     language: "TypeScript",
+    notes: "Use < and >",
   })
+})
+
+test.it("command items render nested content without forwarding children as an attribute", () => {
+  const document = new JSDOM.JSDOM(
+    Html.text([
+      CommandItem({ id: "open", href: "/docs", children: ["Open ", h.strong("docs")] }),
+      CommandItem({ id: "close", disabled: true, children: "Close docs" }),
+    ]),
+  ).window.document
+  const link = document.querySelector("a")!
+  const button = document.querySelector("button")!
+
+  test.expect(link.getAttribute("href")).toBe("/docs")
+  test.expect(link.querySelector("strong")?.textContent).toBe("docs")
+  test.expect(button.disabled).toBe(true)
+  test.expect(button.textContent).toBe("Close docs")
+  test.expect(document.querySelector("[children]")).toBeNull()
 })
 
 test.it("dialog commands preserve their target without interpolating it into script", () => {
   const id = "profile's-dialog"
   const document = new JSDOM.JSDOM(
     Html.text(
-      <div>
-        <DialogTrigger for={id}>Open</DialogTrigger>
-        <Dialog
-          id={id}
-          aria-label="Edit profile"
-        >
-          Profile
-        </Dialog>
-      </div>,
+      h.div(
+        DialogTrigger({ for: id, children: "Open" }),
+        Dialog({ id, "aria-label": "Edit profile", children: "Profile" }),
+      ),
     ),
   ).window.document
   const trigger = document.querySelector("button")!
@@ -104,7 +105,7 @@ test.it("dialog commands preserve their target without interpolating it into scr
 
 test.it("menu checkbox updates its accessible and visual state", () => {
   const window = new JSDOM.JSDOM(
-    Html.text(<DropdownMenuCheckboxItem checked>Show status</DropdownMenuCheckboxItem>),
+    Html.text(DropdownMenuCheckboxItem({ checked: true, children: "Show status" })),
     { runScripts: "dangerously" },
   ).window
   const item = window.document.querySelector("button")!
@@ -122,10 +123,12 @@ test.it("menu checkbox updates its accessible and visual state", () => {
 test.it("menu radio selection clears the previous selection in its group", () => {
   const window = new JSDOM.JSDOM(
     Html.text(
-      <DropdownMenuRadioGroup>
-        <DropdownMenuRadioItem checked>Comfortable</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem>Compact</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>,
+      DropdownMenuRadioGroup({
+        children: [
+          DropdownMenuRadioItem({ checked: true, children: "Comfortable" }),
+          DropdownMenuRadioItem({ children: "Compact" }),
+        ],
+      }),
     ),
     { runScripts: "dangerously" },
   ).window
@@ -141,15 +144,10 @@ test.it.each([0, 2])(
   (buttons) => {
     const window = new JSDOM.JSDOM(
       Html.text(
-        <div>
-          <ContextMenuTrigger for="context-menu">Right-click here</ContextMenuTrigger>
-          <div
-            id="context-menu"
-            popover="auto"
-          >
-            Actions
-          </div>
-        </div>,
+        h.div(
+          ContextMenuTrigger({ for: "context-menu", children: "Right-click here" }),
+          h.div.attrs({ id: "context-menu", popover: "auto" }).children("Actions"),
+        ),
       ),
     ).window
     const pending: Array<() => void> = []
@@ -202,7 +200,7 @@ test.it.each([0, 2])(
 test.it(
   "drawer handle tracks dragging, restores canceled gestures, and dismisses on a downward drag",
   () => {
-    const window = new JSDOM.JSDOM(Html.text(<Drawer id="drawer">Contents</Drawer>)).window
+    const window = new JSDOM.JSDOM(Html.text(Drawer({ id: "drawer", children: "Contents" }))).window
     const drawer = window.document.querySelector("dialog")!
     const handle = drawer.querySelector<HTMLButtonElement>("[data-slot=Drawer_handle]")!
     const script = drawer.querySelector("script")!
@@ -252,14 +250,9 @@ test.it(
   },
 )
 
-test.it("empty JSX children retain default icons and accessible control names", () => {
+test.it("omitted children retain default icons and accessible control names", () => {
   const document = new JSDOM.JSDOM(
-    Html.text(
-      <div>
-        <DialogClose />
-        <Sheet id="settings">Settings</Sheet>
-      </div>,
-    ),
+    Html.text(h.div(DialogClose({}), Sheet({ id: "settings", children: "Settings" }))),
   ).window.document
   const controls = document.querySelectorAll("button,a")
   test.expect(controls.length).toBe(2)
@@ -275,7 +268,7 @@ test.it("empty JSX children retain default icons and accessible control names", 
 })
 
 test.it("sheet dismisses outside clicks but preserves inside and canceled gestures", () => {
-  const window = new JSDOM.JSDOM(Html.text(<Sheet id="sheet">Content</Sheet>)).window
+  const window = new JSDOM.JSDOM(Html.text(Sheet({ id: "sheet", children: "Content" }))).window
   const sheet = window.document.querySelector("dialog")!
   sheet.getBoundingClientRect = () => new window.DOMRect(100, 0, 200, 300)
   sheet.close = () => {
@@ -307,21 +300,21 @@ test.it("sheet dismisses outside clicks but preserves inside and canceled gestur
 test.it("pagination renders mixed labels, current pages, plain content, and disabled links", () => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <Pagination
-        id="results-pages"
-        class="justify-start"
-        aria-label="Result pages"
-        items={[
+      Pagination({
+        id: "results-pages",
+        class: "justify-start",
+        "aria-label": "Result pages",
+        items: [
           { label: "Previous", url: "?before=abc&limit=10", disabled: true },
           { label: 1, url: "?page=1" },
           { label: 2, url: "?page=2", current: true },
           { label: "…" },
           {
-            label: <span>Next results</span>,
+            label: h.span("Next results"),
             url: "?after=xyz&limit=10",
           },
-        ]}
-      />,
+        ],
+      }),
     ),
   ).window.document
   const nav = document.querySelector("nav")!
@@ -352,16 +345,16 @@ test.it("pagination renders mixed labels, current pages, plain content, and disa
 test.it("pagination supports cursor-only items and a current page without a URL", () => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <div>
-        <Pagination
-          items={[
+      h.div(
+        Pagination({
+          items: [
             { label: "Previous", disabled: true },
             { label: "Next", url: "?after=abc" },
-          ]}
-        />
-        <Pagination items={[{ label: 1, current: true }]} />
-        <Pagination items={[]} />
-      </div>,
+          ],
+        }),
+        Pagination({ items: [{ label: 1, current: true }] }),
+        Pagination({ items: [] }),
+      ),
     ),
   ).window.document
   const navigations = document.querySelectorAll("nav")
@@ -406,22 +399,22 @@ test.it.each([1, 5, 10])("pagination gallery renders navigable links for page %i
     .toBe(page === 5 ? 2 : 1)
 })
 
-test.it("breadcrumb renders links, text, JSX labels, and an accessible current page", () => {
+test.it("breadcrumb renders links, text, builder labels, and an accessible current page", () => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <Breadcrumb
-        id="project-path"
-        class="py-2"
-        aria-label="Project path"
-        items={[
+      Breadcrumb({
+        id: "project-path",
+        class: "py-2",
+        "aria-label": "Project path",
+        items: [
           {
-            label: <span>Home</span>,
+            label: h.span("Home"),
             url: "/?view=all&sort=name",
           },
           { label: "…" },
           { label: "Project", current: true },
-        ]}
-      />,
+        ],
+      }),
     ),
   ).window.document
   const nav = document.querySelector("nav")!
@@ -450,13 +443,13 @@ test.it("breadcrumb renders links, text, JSX labels, and an accessible current p
 test.it.each([0, 1, 4])("breadcrumb generates only the separators needed for %i items", (count) => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <Breadcrumb
-        items={Array.from({ length: count }, (_, index) => ({
+      Breadcrumb({
+        items: Array.from({ length: count }, (_, index) => ({
           label: index + 1,
           url: `/level/${index + 1}`,
           current: index === count - 1,
-        }))}
-      />,
+        })),
+      }),
     ),
   ).window.document
 
@@ -473,11 +466,11 @@ test.it.each(["horizontal", "vertical"] as const)(
   (orientation) => {
     const window = new JSDOM.JSDOM(
       Html.text(
-        <Carousel
-          orientation={orientation}
-          aria-label="Photos"
-          items={["First", "Second", "Third"]}
-        />,
+        Carousel({
+          orientation,
+          "aria-label": "Photos",
+          items: ["First", "Second", "Third"],
+        }),
       ),
     ).window
     const root = window.document.querySelector<HTMLElement>("[data-slot=Carousel]")!
@@ -546,20 +539,14 @@ test.it.each(["horizontal", "vertical"] as const)(
 test.it("carousel renders items and custom button content through one component", () => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <Carousel
-        id="photos"
-        class="w-80"
-        items={[
-          <img
-            src="/one.jpg"
-            alt="First photo"
-          />,
-          "Second photo",
-        ]}
-        leftButton={<span>Back</span>}
-        rightButton="Forward"
-        aria-label="Photos"
-      />,
+      Carousel({
+        id: "photos",
+        class: "w-80",
+        items: [h.img.attrs({ src: "/one.jpg", alt: "First photo" }), "Second photo"],
+        leftButton: h.span("Back"),
+        rightButton: "Forward",
+        "aria-label": "Photos",
+      }),
     ),
   ).window.document
   const root = document.querySelector("[data-slot=Carousel]")!
@@ -586,7 +573,7 @@ test.it("carousel renders items and custom button content through one component"
 
 test.it.each([0, 1])("carousel disables navigation when there are %i slides", (count) => {
   const document = new JSDOM.JSDOM(
-    Html.text(<Carousel items={Array.from({ length: count }, () => "Only slide")} />),
+    Html.text(Carousel({ items: Array.from({ length: count }, () => "Only slide") })),
   ).window.document
 
   test.expect(document.querySelectorAll("button:disabled").length).toBe(2)
@@ -600,11 +587,11 @@ test.it.each([
 ])("carousel omits only buttons explicitly set to null (%j)", (props) => {
   const document = new JSDOM.JSDOM(
     Html.text(
-      <Carousel
-        items={["One", "Two"]}
-        leftButton={props.leftButton}
-        rightButton={props.rightButton}
-      />,
+      Carousel({
+        items: ["One", "Two"],
+        leftButton: props.leftButton,
+        rightButton: props.rightButton,
+      }),
     ),
   ).window.document
   const buttons = Array.from(document.querySelectorAll("button"))

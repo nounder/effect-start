@@ -1,6 +1,6 @@
-import { Schema } from "effect"
 import { Route } from "effect-start"
-import { CommandItem, CommandList, Icon } from "../../ui.tsx"
+import * as Schema from "effect/Schema"
+import { CommandItem, CommandList, Icon } from "../../ui.ts"
 
 const categories = [
   "Projects",
@@ -41,23 +41,18 @@ export default Route.get(
         })),
       )
       .filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()))
-    return (
-      <CommandList
-        id="command-demo-results"
-        data-query={query}
-        aria-label="Actions"
-        class="h-80"
-      >
-        {items.map((item) => (
-          <CommandItem
-            id={item.id}
-            data-demo-toast={`${item.label} selected`}
-          >
-            <Icon name="arrow" />
-            {item.label}
-          </CommandItem>
-        ))}
-      </CommandList>
-    )
+    return CommandList({
+      id: "command-demo-results",
+      "data-query": query,
+      "aria-label": "Actions",
+      class: "h-80",
+      children: items.map((item) =>
+        CommandItem({
+          id: item.id,
+          "data-demo-toast": `${item.label} selected`,
+          children: [Icon({ name: "arrow" }), item.label],
+        }),
+      ),
+    })
   }),
 )

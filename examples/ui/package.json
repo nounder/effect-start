@@ -8,7 +8,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "effect": "^4.0.0"
+    "effect": "^4.2.2"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",
