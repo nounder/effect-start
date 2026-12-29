@@ -78,6 +78,13 @@ test.it("distinguishes ARIA state from boolean HTML attributes", () => {
     .toBe('<button aria-pressed="false"></button>')
 })
 
+test.it("ignores inherited attributes and properties on Effect nodes", () => {
+  const node = View.build(new Ui.VoidElement<never>("input"), [])
+  const attrs = Object.assign(Object.create({ hidden: true }), { id: "name" })
+  const props = Object.assign(Object.create({ checked: true }), { value: "O'Brien" })
+  test.expect(Html.text({ ...node, attrs, props })).toBe('<input id="name" value="O&#39;Brien">')
+})
+
 test.it("rejects malformed tag and attribute names and drops script URLs", () => {
   test.expect(() => Html.text(h.el("div><script"))).toThrow("Invalid HTML tag")
   test

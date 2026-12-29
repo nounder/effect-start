@@ -90,7 +90,13 @@ export const h: Tags = {
 
 const emptyTags = new Set<string>([...Ui.voidTags.filter((tag) => tag !== "textarea"), ...empty])
 
-const esc = (str: unknown) => String(str).replace(/[&<>"']/g, (s) => `&${map[s]};`)
+const nativeEscape = typeof Bun !== "undefined" ? Bun.escapeHTML : undefined
+const esc = (value: unknown) => {
+  const text = String(value)
+  // Bun uses &#x27; for apostrophes; keep our existing &#39; output.
+  if (nativeEscape && !text.includes("'")) return nativeEscape(text)
+  return text.replace(/[&<>"']/g, (c) => `&${map[c]};`)
+}
 const escSQ = (str: unknown) => String(str).replace(/[&<>']/g, (s) => `&${map[s]};`)
 const map: Record<string, string> = {
   "&": "amp",
@@ -207,11 +213,14 @@ export function text(element: Element): string {
     const props = node.props
     const option = name === "option" ? selection : undefined
     result += `<${tag}`
-    for (const [key, value] of Object.entries(node.attrs)) {
-      if (Object.hasOwn(props, key) || (option && key === "selected")) continue
-      result += attribute(name, key, value)
+    for (const key in node.attrs) {
+      if (!Object.hasOwn(node.attrs, key) || Object.hasOwn(props, key)) continue
+      if (option && key === "selected") continue
+      result += attribute(name, key, node.attrs[key])
     }
-    for (const [key, value] of Object.entries(props)) {
+    for (const key in props) {
+      if (!Object.hasOwn(props, key)) continue
+      const value = props[key]
       if (key === "value" && (name === "textarea" || name === "select")) continue
       if (key === "selected" && option) continue
       const boolean = key === "checked" || key === "selected" || key === "open"
@@ -245,6 +254,8 @@ export function text(element: Element): string {
     } else if (name === "textarea" && props.value !== undefined) {
       const value = String(props.value)
       result += (value.startsWith("\n") ? "\n" : "") + esc(value) + `</${tag}>`
+    } else if (node.children.length === 1 && node.children[0]?._tag === "Text") {
+      result += esc(node.children[0].text) + `</${tag}>`
     } else {
       stack.push({ [close]: tag, selection })
       if (name === "select") {
