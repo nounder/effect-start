@@ -6,8 +6,6 @@
     "module": "ESNext",
     "moduleDetection": "force",
     "allowJs": true,
-    "jsx": "react-jsx",
-    "jsxImportSource": "effect-start",
 
     // Bundler mode
     "moduleResolution": "bundler",
@@ -16,8 +14,6 @@
     "noEmit": true,
 
     "paths": {
-      "effect-start/jsx-runtime": ["./src/jsx-runtime.ts"],
-      "effect-start/jsx-dev-runtime": ["./src/jsx-runtime.ts"],
       "effect-start": ["./src/index.ts"],
       "effect-start/*": ["./src/*", "./src/*/index.ts"]
     },

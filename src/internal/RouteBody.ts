@@ -1,9 +1,9 @@
 import * as Effect from "effect/Effect"
-import type * as Stream from "effect/Stream"
+import * as Stream from "effect/Stream"
+import { View } from "effect/ui"
 import * as Entity from "../Entity.ts"
 import * as Route from "../Route.ts"
 import * as RouteMount from "./RouteMount.ts"
-import * as StreamExtra from "./StreamExtra.ts"
 import type * as Values from "./Values.ts"
 
 type YieldError<T> = T extends Effect.Effect<unknown, infer E, unknown> ? E : never
@@ -51,7 +51,8 @@ export type HandlerInput<B, A, E, R, Value = A> =
 function isHandlerFunction<B, A, E, R, Value>(
   handler: HandlerInput<B, A, E, R, Value>,
 ): handler is HandlerFunction<B, A, E, R, Value> {
-  return typeof handler === "function"
+  // Effect UI container tags are callable builders, not route handlers.
+  return typeof handler === "function" && !View.isElementBuilder(handler)
 }
 
 export function normalize<B, A, Y extends Effect.Effect<unknown, unknown, unknown>, Value = A>(
@@ -165,10 +166,12 @@ export function build<Value, F extends Format>(options: {
       (ctx, next) =>
         baseHandler(ctx as BodyContext<N, F>, next).pipe(
           Effect.map((entity) => {
-            const body =
-              options.handle && !StreamExtra.isStream(entity.body)
-                ? options.handle(entity.body as unknown as Value)
-                : entity.body
+            let body: unknown = entity.body
+            if (options.handle && !(body instanceof Uint8Array || body instanceof Blob)) {
+              body = Stream.isStream(body)
+                ? Stream.map(body as Stream.Stream<Value, unknown, unknown>, options.handle)
+                : options.handle(body as Value)
+            }
             if (
               body === entity.body &&
               (entity.headers["content-type"] || contentType === undefined)

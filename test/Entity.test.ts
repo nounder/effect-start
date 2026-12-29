@@ -344,6 +344,13 @@ test.describe("bytes", () => {
     }).pipe(Effect.runPromise),
   )
 
+  test.it("encodes streamed HTML strings when reading bytes", () =>
+    Effect.gen(function* () {
+      const entity = Entity.make(Stream.make("<p>", "café", "</p>"))
+      test.expect(yield* entity.bytes).toEqual(new TextEncoder().encode("<p>café</p>"))
+    }).pipe(Effect.runPromise),
+  )
+
   test.it("serializes objects to JSON bytes", () =>
     Effect.gen(function* () {
       const entity = Entity.make({ key: "value" })

@@ -3,60 +3,35 @@
  * payloads (via schema* functions)
  *
  * @example
- *   ```ts
  *   import { Schema } from "effect"
- *   import { Start, Route } from "effect-start"
+ *   import { h, Start, Route } from "effect-start"
  *
- *   // map routes to paths
+ *   const todos = ["Learn Effect", "Build an app"]
  *   const routes = Route.map({
- *   // wildcard paths accept a route layer (similar to middlewares)
- *   // that applies to all routes underneath it.
- *   "*": Route.use(
- *   // only wraps HTML handlers
- *   Route.html(function* (ctx, next) {
- *   return (
- *   <html>
- *   <head>
- *   <title>Todos</title>
- *   </head>
- *   <body>
- *   <div>{yield* next.html}</div>
- *   </body>
- *   </html>
- *   )
- *   }),
- *   ),
- *   "/": Route.get(Route.redirect("/todos")),
- *   "/todos": Route.make(
- *   Route.get(
- *   Route.html(function* () {
- *   const todos = yield* sql`select * from todos`
- *
- *   return (
- *   <ul>
- *   {todos.map((todo) => (
- *   <li>{todo.text}</li>
- *   ))}
- *   </ul>
- *   )
- *   }),
- *   ),
- *   Route.post(
- *   // require a json payload
- *   Route.schemaBodyJson({
- *   text: Schema.String,
- *   }),
- *   Route.json(function* (ctx) {
- *   // request payloads are parsed and validated
- *   yield* sql`insert into todos ${ctx.body}`
- *   }),
- *   ),
- *   ),
+ *     "*": Route.use(
+ *       Route.html(function* (_, next) {
+ *         return h.html(h.head(h.title("Todos")), h.body(yield* next.html))
+ *       }),
+ *     ),
+ *     "/": Route.get(Route.redirect("/todos")),
+ *     "/todos": Route.make(
+ *       Route.get(
+ *         Route.html(function* () {
+ *           return h.ul(todos.map((todo) => h.li(todo)))
+ *         }),
+ *       ),
+ *       Route.post(
+ *         Route.schemaBodyJson({ text: Schema.String }),
+ *         Route.json(function* (ctx) {
+ *           todos.push(ctx.body.text)
+ *           return { count: todos.length }
+ *         }),
+ *       ),
+ *     ),
  *   })
  *
  *   // later, provide routes manually or use FileRouter for file-based router.
  *   Start.pack(Route.layer(routes))
- *   ```
  */
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -71,7 +46,6 @@ import * as RouteBody from "./internal/RouteBody.ts"
 import * as RouteMap from "./internal/RouteMap.ts"
 import * as RouteMount from "./internal/RouteMount.ts"
 import type * as Values from "./internal/Values.ts"
-import type { JSX } from "./jsx.ts"
 
 export const RouteItems: unique symbol = Symbol()
 export const RouteDescriptor: unique symbol = Symbol()
@@ -180,9 +154,13 @@ export const text = RouteBody.build<string, "text">({
   format: "text",
 })
 
-export const html = RouteBody.build<string | JSX.Element, string, "html">({
+/**
+ * Renders HTML builders or streams of fragments. Top-level strings are already HTML; use
+ * `h.text(value)` for untrusted text. Layouts can embed `yield* next.html`.
+ */
+export const html = RouteBody.build<Html.Element, string, "html">({
   format: "html",
-  handle: (body) => (typeof body === "string" ? body : Html.text(body as JSX.Element)),
+  handle: (body) => (typeof body === "string" ? body : Html.text(body)),
 })
 
 export const json = RouteBody.build<Values.Json, "json">({

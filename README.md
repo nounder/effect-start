@@ -57,6 +57,10 @@ h.input.attrs({ name: "title", required: true }).value("Draft")
 
 Use arrays for fragments and lists. `Html.Element` is the output and child type; `Html.text(element)` serializes it to HTML. Use `h.text(value)` for explicit text nodes and `h.el(tag, ...children)` when the tag name is dynamic.
 
+`h` uses Effect UI's HTML and SVG builders without mounting a component. `.key(...)` doesn't produce an HTML attribute or reconcile a list. Use `.attr(...)` for markup; `.prop(...)` and `.props(...)` only support `value`, `checked`, `selected`, and `open`. Use Cell or Datastar attributes for browser behavior, not Effect UI handlers, refs, or lifecycle hooks.
+
+Strings inside builders are escaped. A string passed directly to `Route.html` is already HTML, so use `h.text(...)` for untrusted text. In a layout, put `yield* next.html` inside `h.body(...)` to insert the page without escaping its markup again.
+
 ### File-based routing
 
 Replace `Route.layer(...)` with `FileRouter.layer()` to discover routes in the `routes/` directory next to `server.ts`. Each `route.ts` or `layer.ts` default-exports a route set. A `layer.ts` wraps routes in its directory and descendants.

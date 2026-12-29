@@ -1,7 +1,5 @@
-import type * as Effect from "effect/Effect"
-import type * as Cell from "./cell/Cell.ts"
-import type { DatastarAttributes, HTMLOrSVG } from "./datastar/jsx.ts"
-import type * as Html from "./Html.ts"
+import type * as Cell from "../cell/Cell.ts"
+import type { DatastarAttributes, HTMLOrSVG } from "../datastar/attributes.ts"
 
 /**
  * Based on JSX types for Surplus, Inferno, and dom-expressions.
@@ -16,66 +14,20 @@ import type * as Html from "./Html.ts"
  * Checked against other frameworks via the following table:
  * https://potahtml.github.io/namespace-jsx-project/index.html
  */
-type HtmlPrimitive = string | number | boolean | null | undefined
 type SerializableAttributeValue = string | number | boolean
 type CommandEvent = Event
-export type HtmlElementType = string | HtmlComponent
-export type HtmlElemenetProps = {
-  [key: string]:
-    | HtmlPrimitive
-    | HtmlElement
-    | Iterable<HtmlPrimitive | HtmlElement>
-    | Record<string, unknown>
-    | ((...args: Array<never>) => unknown)
-}
-export type HtmlComponent = (props: HtmlElemenetProps) => HtmlElement | HtmlPrimitive
-export interface HtmlElement {
-  type: HtmlElementType
-  props: HtmlElemenetProps
-}
 
-export namespace JSX {
-  export type Element =
-    | HtmlElement
-    | Html.TrustedHtml
-    | string
-    | number
-    | bigint
-    | SilentChild
-    | (Iterable<Element> & { readonly [Effect.TypeId]?: never })
-  // a value that renders to nothing, often the result of conditional rendering
-  // like `{condition && <div>...</div>}`
-  export type SilentChild = boolean | null | undefined
-
-  /** @deprecated use `Element` */
-  export type Children = Element
-  /** @deprecated use `Element` */
-  export type Child = Element
-
-  export interface ElementClass {
-    // empty, libs can define requirements downstream
-  }
-  export interface ElementAttributesProperty {
-    // empty, libs can define requirements downstream
-  }
-  export interface ElementChildrenAttribute {
-    children: {}
-  }
-
+export namespace Dom {
   export type EventHandler<E extends Event, T = EventTarget> =
     string | ((event: E & { readonly currentTarget: T }) => unknown)
 
-  export interface IntrinsicAttributes {
-    ref?: unknown | ((e: unknown) => void) | undefined
-  }
   export interface CustomAttributes<T> {
     "data-cell"?:
       | string
       | Cell.CellFunction<T extends globalThis.Element ? T : globalThis.Element>
       | Cell.CellDeclaration<T extends globalThis.Element ? T : globalThis.Element>
       | undefined
-    ref?: T | ((el: T) => void) | undefined
-    children?: Element
+    [key: `data-${string}`]: unknown
   }
 
   // events
@@ -1391,22 +1343,6 @@ export namespace JSX {
     event?: string | undefined
     /** @deprecated */
     language?: string | undefined
-
-    children?: Element
-  }
-
-  // Separate interface for script elements with function children.
-  // This enables TypeScript to infer the `window` parameter type.
-  //
-  // Using a union in a single interface (`children?: Function | Children`)
-  // doesn't work because TS can't infer callback parameter types from unions.
-  // By splitting into two interfaces, TS can discriminate based on children
-  export interface ScriptHTMLAttributesWithHandler<T> extends Omit<
-    ScriptHTMLAttributes<T>,
-    "children" | "type"
-  > {
-    children: (e: { window: Window; target: HTMLScriptElement }) => void
-    type?: never
   }
   export interface SelectHTMLAttributes<T> extends HTMLAttributes<T> {
     autocomplete?: HTMLAutocomplete | undefined
@@ -2291,6 +2227,7 @@ export namespace JSX {
       TransformableSVGAttributes,
       Pick<PresentationSVGAttributes, "clip-path" | "marker-start" | "marker-mid" | "marker-end"> {
     d?: string | undefined
+    "vector-effect"?: string | undefined
     pathLength?: number | string | undefined
   }
   export interface PatternSVGAttributes<T>
@@ -3142,8 +3079,7 @@ export namespace JSX {
      * @url https://developer.mozilla.org/en-US/docs/Web/HTML/Element/script
      * @url https://developer.mozilla.org/en-US/docs/Web/API/HTMLScriptElement
      */
-    script:
-      ScriptHTMLAttributes<HTMLScriptElement> | ScriptHTMLAttributesWithHandler<HTMLScriptElement>
+    script: ScriptHTMLAttributes<HTMLScriptElement>
     /**
      * @url https://developer.mozilla.org/en-US/docs/Web/HTML/Element/search
      * @url https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement
@@ -3785,7 +3721,7 @@ export namespace JSX {
     mfenced: MathMLMfencedElementAttributes<MathMLElement>
   }
 
-  export type IntrinsicElements = HTMLElementTags &
+  export type Tags = HTMLElementTags &
     HTMLElementDeprecatedTags &
     SVGElementTags &
     MathMLElementTags & { [elemName: string]: DOMAttributes<HTMLElement> }

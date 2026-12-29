@@ -1,4 +1,5 @@
 import * as test from "bun:test"
+import { h, Html } from "effect-start"
 import type * as Engine from "effect-start/datastar"
 import * as Development from "effect-start/Development"
 import * as Entity from "effect-start/Entity"
@@ -8,12 +9,78 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import * as TestHttpClient from "./internal/TestHttpClient.ts"
 
-test.describe("Route.html with JSX", () => {
-  test.it("renders JSX to HTML string", () =>
+test.describe("Route.html with builders", () => {
+  test.it("treats a callable root as a value, not a handler", () =>
     Effect.gen(function* () {
-      const handler = RouteHttp.toWebHandler(Route.get(Route.html(<div>Hello World</div>)))
+      const handler = RouteHttp.toWebHandler(Route.get(Route.html(h.div)))
+      const client = TestHttpClient.fromHandler(handler)
+      const entity = yield* client.get("http://localhost/")
+
+      test.expect(yield* entity.text).toBe("<div></div>")
+    }).pipe(Effect.runPromise),
+  )
+
+  test.it("wraps next.html in a document without escaping the page twice", () =>
+    Effect.gen(function* () {
+      const routes = Route.make(
+        Route.use(
+          Route.html(function* (_, next) {
+            return [
+              Html.unsafe("<!doctype html>"),
+              h.html(
+                h.head(h.meta.attr("charset", "utf-8"), h.title("A&B")),
+                h.body(yield* next.html),
+              ),
+            ]
+          }),
+        ),
+        Route.get(Route.html(h.main("<b>"))),
+      )
+      const client = TestHttpClient.fromHandler(RouteHttp.toWebHandler(routes))
+      const entity = yield* client.get("http://localhost/")
+
+      test
+        .expect(yield* entity.text)
+        .toBe(
+          '<!doctype html><html><head><meta charset="utf-8"><title>A&amp;B</title></head>' +
+            "<body><main>&lt;b&gt;</main></body></html>",
+        )
+    }).pipe(Effect.runPromise),
+  )
+
+  test.it("serializes streamed HTML fragments as they arrive", () =>
+    Effect.gen(function* () {
+      const body = Stream.make(h.li("one"), h.li("two & three"))
+      const client = TestHttpClient.fromHandler(RouteHttp.toWebHandler(Route.get(Route.html(body))))
+      const entity = yield* client.get("http://localhost/")
+
+      test.expect(yield* entity.text).toBe("<li>one</li><li>two &amp; three</li>")
+    }).pipe(Effect.runPromise),
+  )
+
+  test.it("lets a layout read a stream of rendered fragments as trusted HTML", () =>
+    Effect.gen(function* () {
+      const routes = Route.make(
+        Route.use(
+          Route.html(function* (_, next) {
+            return h.ul(yield* next.html)
+          }),
+        ),
+        Route.get(Route.html(Stream.make(h.li("é"), h.li("<foo>")))),
+      )
+      const client = TestHttpClient.fromHandler(RouteHttp.toWebHandler(routes))
+      const entity = yield* client.get("http://localhost/")
+
+      test.expect(yield* entity.text).toBe("<ul><li>é</li><li>&lt;foo&gt;</li></ul>")
+    }).pipe(Effect.runPromise),
+  )
+
+  test.it("renders a builder to HTML string", () =>
+    Effect.gen(function* () {
+      const handler = RouteHttp.toWebHandler(Route.get(Route.html(h.div("Hello World"))))
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
 
@@ -23,17 +90,10 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("renders nested JSX elements", () =>
+  test.it("renders nested builder elements", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.get(
-          Route.html(
-            <div class="container">
-              <h1>Title</h1>
-              <p>Paragraph</p>
-            </div>,
-          ),
-        ),
+        Route.get(Route.html(h.div.class("container").children(h.h1("Title"), h.p("Paragraph")))),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
@@ -44,10 +104,10 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("renders JSX from Effect", () =>
+  test.it("renders a builder from Effect", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.get(Route.html(Effect.succeed(<span>From Effect</span>))),
+        Route.get(Route.html(Effect.succeed(h.span("From Effect")))),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
@@ -56,14 +116,14 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("renders JSX from generator function", () =>
+  test.it("renders a builder from generator function", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
         Route.get(
           Route.html(
             Effect.gen(function* () {
               const name = yield* Effect.succeed("World")
-              return <div>Hello {name}</div>
+              return h.div("Hello ", name)
             }),
           ),
         ),
@@ -75,10 +135,10 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("renders JSX from handler function", () =>
+  test.it("renders a builder from handler function", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.get(Route.html((_context) => Effect.succeed(<div>Request received</div>))),
+        Route.get(Route.html((_context) => Effect.succeed(h.div("Request received")))),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
@@ -87,20 +147,12 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("renders JSX with dynamic content", () =>
+  test.it("renders a builder with dynamic content", () =>
     Effect.gen(function* () {
       const items = ["Apple", "Banana", "Cherry"]
 
       const handler = RouteHttp.toWebHandler(
-        Route.get(
-          Route.html(
-            <ul>
-              {items.map((item) => (
-                <li>{item}</li>
-              ))}
-            </ul>,
-          ),
-        ),
+        Route.get(Route.html(h.ul(items.map((item) => h.li(item))))),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
@@ -109,10 +161,10 @@ test.describe("Route.html with JSX", () => {
     }).pipe(Effect.runPromise),
   )
 
-  test.it("handles Entity with JSX body", () =>
+  test.it("handles Entity with builder body", () =>
     Effect.gen(function* () {
       const handler = RouteHttp.toWebHandler(
-        Route.get(Route.html(Entity.make(<div>With Entity</div>, { status: 201 }))),
+        Route.get(Route.html(Entity.make(h.div("With Entity"), { status: 201 }))),
       )
       const client = TestHttpClient.fromHandler(handler)
       const entity = yield* client.get("http://localhost/")
@@ -127,15 +179,15 @@ test.describe("Route.html with JSX", () => {
       const handler = RouteHttp.toWebHandler(
         Route.get(
           Route.html(
-            <div
-              data-signals={{
-                draft: "",
-                pendingDraft: "",
-                username: "User123",
-              }}
-            >
-              Content
-            </div>,
+            h.div
+              .attrs({
+                "data-signals": {
+                  draft: "",
+                  pendingDraft: "",
+                  username: "User123",
+                },
+              })
+              .children("Content"),
           ),
         ),
       )
@@ -151,14 +203,12 @@ test.describe("Route.html with JSX", () => {
   )
 
   test.it("data-on:click function argument is typed as DataEvent", () => {
-    const node = (
-      <button
-        data-on:click={(e) => {
-          test.expectTypeOf(e).toMatchTypeOf<Engine.DataEvent>()
-          test.expectTypeOf(e.window).toMatchTypeOf<Window & typeof globalThis>()
-        }}
-      />
-    )
+    const node = h.button.attrs({
+      "data-on:click": (e) => {
+        test.expectTypeOf(e).toMatchTypeOf<Engine.DataEvent>()
+        test.expectTypeOf(e.window).toMatchTypeOf<Window & typeof globalThis>()
+      },
+    })
 
     test.expect(node).toBeDefined()
   })
@@ -168,11 +218,9 @@ test.describe("Route.html with JSX", () => {
       const handler = RouteHttp.toWebHandler(
         Route.get(
           Route.html(
-            <script>
-              {(e) => {
-                void e.window.document.title
-              }}
-            </script>,
+            h.script((e) => {
+              void e.window.document.title
+            }),
           ),
         ),
       )
@@ -286,7 +334,7 @@ test.describe(Route.redirect, () => {
 
   test.it("composes under a wildcard format layout", () =>
     Effect.gen(function* () {
-      const routes = Route.make(Route.use(Route.html(<div />)), Route.get(Route.redirect("/time")))
+      const routes = Route.make(Route.use(Route.html(h.div)), Route.get(Route.redirect("/time")))
       const handler = RouteHttp.toWebHandler(routes)
       const client = TestHttpClient.fromHandler(handler)
 
@@ -492,7 +540,7 @@ test.describe("Route generator handler must not allow returning an Effect", () =
     Route.get(
       // @ts-expect-error - generator handlers must return renderable values
       Route.html(function* () {
-        return Effect.succeed(<div>oops</div>)
+        return Effect.succeed(h.div("oops"))
       }),
     )
   })
@@ -510,7 +558,7 @@ test.describe("Route generator handler must not allow returning an Effect", () =
     Route.get(
       Route.html(function* () {
         const name = yield* Effect.succeed("World")
-        return <div>Hello {name}</div>
+        return h.div("Hello ", name)
       }),
     )
   })
