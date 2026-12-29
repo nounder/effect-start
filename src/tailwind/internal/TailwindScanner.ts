@@ -327,7 +327,7 @@ function readNameBody(source: string, start: number): number {
       i = end
       continue
     }
-    if (ch === "(") {
+    if (ch === "(" && source[i - 1] === "-") {
       const end = skipBracketed(source, i, "(", ")")
       if (end === null) break
       i = end
