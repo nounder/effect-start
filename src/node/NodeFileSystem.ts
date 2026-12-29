@@ -91,19 +91,6 @@ const chown = (() => {
   return (path: string, uid: number, gid: number) => nodeChown(path, uid, gid)
 })()
 
-const glob = ((): FileSystem.FileSystem["glob"] => {
-  const nodeGlob = Effect.effectify(
-    NFS.glob,
-    handleErrnoException("FileSystem", "glob"),
-    handleBadArgument("glob"),
-  )
-  return (pattern: string, options) =>
-    nodeGlob(pattern, {
-      cwd: options?.root,
-      exclude: options?.exclude,
-    })
-})()
-
 const link = (() => {
   const nodeLink = Effect.effectify(
     NFS.link,
@@ -194,6 +181,12 @@ const makeFile = (() => {
     )
   const nodeRead = nodeReadFactory("read")
   const nodeReadAlloc = nodeReadFactory("readAlloc")
+  const negativeOffset = (method: string) =>
+    Error.badArgument({
+      module: "FileSystem",
+      method,
+      description: "File offset must not be negative",
+    })
   const nodeStat = Effect.effectify(
     NFS.fstat,
     handleErrnoException("FileSystem", "stat"),
@@ -242,31 +235,31 @@ const makeFile = (() => {
     }
 
     seek(offset: bigint, from: FileSystem.SeekMode) {
-      return Effect.sync(() => {
-        if (from === "start") {
-          this.position = offset
-        } else if (from === "current") {
-          this.position = this.position + offset
-        }
-
-        return this.position
+      return Effect.suspend(() => {
+        const position = from === "start" ? offset : this.position + offset
+        if (position < 0n) return Effect.fail(negativeOffset("seek"))
+        this.position = position
+        return Effect.succeed(position)
       })
     }
 
-    read(buffer: Uint8Array) {
+    read(buffer: Uint8Array, options?: FileSystem.File.ReadOptions) {
       return Effect.suspend(() => {
-        const position = this.position
+        const position = options?.position ?? this.position
+        if (position < 0n) return Effect.fail(negativeOffset("read"))
         return Effect.map(nodeRead(this.fd, { buffer, position }), (bytesRead) => {
-          this.position = position + globalThis.BigInt(bytesRead)
+          if (options?.position === undefined)
+            this.position = position + globalThis.BigInt(bytesRead)
           return bytesRead
         })
       })
     }
 
-    readAlloc(size: number) {
+    readAlloc(size: number, options?: FileSystem.File.ReadOptions) {
       return Effect.suspend(() => {
+        const position = options?.position ?? this.position
+        if (position < 0n) return Effect.fail(negativeOffset("readAlloc"))
         const buffer = Buffer.allocUnsafeSlow(size)
-        const position = this.position
         return Effect.map(
           nodeReadAlloc(this.fd, { buffer, position }),
           (bytesRead): Option.Option<Buffer> => {
@@ -274,7 +267,8 @@ const makeFile = (() => {
               return Option.none()
             }
 
-            this.position = position + globalThis.BigInt(bytesRead)
+            if (options?.position === undefined)
+              this.position = position + globalThis.BigInt(bytesRead)
             if (bytesRead === size) {
               return Option.some(buffer)
             }
@@ -623,16 +617,13 @@ const writeFile: FileSystem.FileSystem["writeFile"] = (path, data, options) =>
     }
   })
 
-const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend), (backend) => {
-  // Effect 4.0 takes `glob` from the implementation. 4.1 derives its own and rejects the key in an
-  // object literal, so the implementation is passed as a value.
-  const implementation = {
+const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend), (backend) =>
+  FileSystem.make({
     access,
     chmod,
     chown,
     copy,
     copyFile,
-    glob,
     link,
     lstat,
     makeDirectory,
@@ -654,9 +645,8 @@ const makeFileSystem = Effect.map(Effect.serviceOption(FileSystem.WatchBackend),
     utimes,
     watch: (path: string, options?: FileSystem.WatchOptions) => watch(backend, path, options),
     writeFile,
-  }
-  return FileSystem.make(implementation)
-})
+  }),
+)
 
 export const layer: Layer.Layer<FileSystem.FileSystem> = Layer.effect(FileSystem.FileSystem)(
   makeFileSystem,

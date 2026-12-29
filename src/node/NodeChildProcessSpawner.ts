@@ -1,10 +1,12 @@
 import * as NodeChildProcess from "node:child_process"
+import * as NOs from "node:os"
 import { PassThrough } from "node:stream"
 /** Ported from effect@4.0.0-rc.112. */
 import type * as Arr from "effect/Array"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
@@ -40,9 +42,13 @@ const toPlatformError = (
 const unwrap = (value: string | Redacted.Redacted<string>): string =>
   Redacted.isRedacted(value) ? Redacted.value(value) : value
 
-// Node's own NUL check throws an error that includes the value, so NUL is
-// rejected here to keep Redacted values out of errors.
-const findNulCharacter = (command: ChildProcess.StandardCommand): string | undefined => {
+const signals: Partial<Record<ChildProcess.Signal, number>> = NOs.constants.signals
+
+const validateCommand = (command: ChildProcess.StandardCommand): string | undefined => {
+  if (command.options.shell && command.args.length > 0) {
+    return "A shell command must not have separate arguments"
+  }
+  // Node's NUL check includes the offending value in the error, even if it is Redacted.
   if (command.command.includes("\0")) return "The command contains a NUL character"
   const index = command.args.findIndex((arg) => unwrap(arg).includes("\0"))
   if (index !== -1) return `Argument ${index + 1} contains a NUL character`
@@ -94,11 +100,11 @@ const make = Effect.gen(function* () {
 
   const inputToStdioOption = (
     input: ChildProcess.CommandInput | undefined,
-  ): NodeChildProcess.IOType | undefined => (Stream.isStream(input) ? "pipe" : input)
+  ): NodeChildProcess.IOType | number | undefined => (Stream.isStream(input) ? "pipe" : input)
 
   const outputToStdioOption = (
     input: ChildProcess.CommandOutput | undefined,
-  ): NodeChildProcess.IOType | undefined => (Sink.isSink(input) ? "pipe" : input)
+  ): NodeChildProcess.IOType | number | undefined => (Sink.isSink(input) ? "pipe" : input)
 
   const resolveStdinOption = (options: ChildProcess.CommandOptions): ChildProcess.StdinConfig => {
     const defaultConfig: ChildProcess.StdinConfig = {
@@ -109,10 +115,11 @@ const make = Effect.gen(function* () {
     if (Predicate.isUndefined(options.stdin)) {
       return defaultConfig
     }
-    if (typeof options.stdin === "string") {
-      return { ...defaultConfig, stream: options.stdin }
-    }
-    if (Stream.isStream(options.stdin)) {
+    if (
+      typeof options.stdin === "string" ||
+      typeof options.stdin === "number" ||
+      Stream.isStream(options.stdin)
+    ) {
       return { ...defaultConfig, stream: options.stdin }
     }
     return {
@@ -130,10 +137,7 @@ const make = Effect.gen(function* () {
     if (Predicate.isUndefined(option)) {
       return { stream: "pipe" }
     }
-    if (typeof option === "string") {
-      return { stream: option }
-    }
-    if (Sink.isSink(option)) {
+    if (typeof option === "string" || typeof option === "number" || Sink.isSink(option)) {
       return { stream: option }
     }
     return { stream: option.stream }
@@ -166,16 +170,12 @@ const make = Effect.gen(function* () {
     stdoutConfig: ChildProcess.StdoutConfig,
     stderrConfig: ChildProcess.StderrConfig,
     additionalFds: ReadonlyArray<ResolvedAdditionalFd>,
-  ): NodeChildProcess.StdioOptions => {
-    const stdio: Array<NodeChildProcess.IOType | undefined> = [
+  ) => {
+    const stdio = [
       inputToStdioOption(stdinConfig.stream),
       outputToStdioOption(stdoutConfig.stream),
       outputToStdioOption(stderrConfig.stream),
     ]
-
-    if (additionalFds.length === 0) {
-      return stdio as NodeChildProcess.StdioOptions
-    }
 
     // Find the maximum fd number to size the array correctly
     const maxFd = additionalFds.reduce((max, v) => Math.max(max, v.fd), 2)
@@ -185,12 +185,11 @@ const make = Effect.gen(function* () {
       stdio[i] = "ignore"
     }
 
-    // Set up additional fds as "pipe"
-    for (const { fd } of additionalFds) {
-      stdio[fd] = "pipe"
+    for (const { config, fd } of additionalFds) {
+      stdio[fd] = typeof config === "number" ? config : "pipe"
     }
 
-    return stdio as NodeChildProcess.StdioOptions
+    return stdio
   }
 
   const setupAdditionalFds = Effect.fnUntraced(function* (
@@ -212,50 +211,35 @@ const make = Effect.gen(function* () {
     const outputStreams = new Map<number, Stream.Stream<Uint8Array, PlatformError.PlatformError>>()
 
     for (const { config, fd } of additionalFds) {
+      if (typeof config === "number") continue
       const nodeStream = childProcess.stdio[fd]
 
-      switch (config.type) {
-        case "input": {
-          // Create a sink to write to for input file descriptors
-          let sink: Sink.Sink<void, Uint8Array, never, PlatformError.PlatformError> = Sink.drain
-          if (nodeStream && "write" in nodeStream) {
-            sink = NodeSink.fromWritable({
-              evaluate: () => nodeStream,
-              onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command),
-            })
-          }
-
-          // If user provided a stream, pipe it into the sink
-          if (config.stream) {
-            yield* Effect.forkScoped(Stream.run(config.stream, sink))
-          }
-
-          inputSinks.set(fd, sink)
-
-          break
+      if (config.type !== "output") {
+        let sink: Sink.Sink<void, Uint8Array, never, PlatformError.PlatformError> = Sink.drain
+        if (nodeStream && "write" in nodeStream) {
+          sink = NodeSink.fromWritable({
+            evaluate: () => nodeStream,
+            onError: (error) => toPlatformError(`fromWritable(fd${fd})`, toError(error), command),
+          })
         }
-        case "output": {
-          // Create a stream to read from for output file descriptors
-          let stream: Stream.Stream<Uint8Array, PlatformError.PlatformError> = Stream.empty
-          if (nodeStream && "read" in nodeStream) {
-            const passThrough = new PassThrough()
-            nodeStream.on("error", (error) => passThrough.destroy(error))
-            nodeStream.pipe(passThrough)
-            stream = NodeStream.fromReadable({
-              evaluate: () => passThrough,
-              onError: (error) => toPlatformError(`fromReadable(fd${fd})`, toError(error), command),
-            })
-          }
-
-          // If user provided a sink, transduce the stream through it
-          if (config.sink) {
-            stream = Stream.transduce(stream, config.sink)
-          }
-
-          outputStreams.set(fd, stream)
-
-          break
+        if (config.stream) {
+          yield* Effect.forkScoped(Stream.run(config.stream, sink))
         }
+        inputSinks.set(fd, sink)
+      }
+
+      if (config.type !== "input") {
+        let stream: Stream.Stream<Uint8Array, PlatformError.PlatformError> = Stream.empty
+        if (nodeStream && "read" in nodeStream) {
+          const passThrough = new PassThrough()
+          nodeStream.on("error", (error) => passThrough.destroy(error))
+          nodeStream.pipe(passThrough)
+          stream = NodeStream.fromReadable({
+            evaluate: () => passThrough,
+            onError: (error) => toPlatformError(`fromReadable(fd${fd})`, toError(error), command),
+          })
+        }
+        outputStreams.set(fd, config.sink ? Stream.transduce(stream, config.sink) : stream)
       }
     }
 
@@ -345,7 +329,13 @@ const make = Effect.gen(function* () {
       PlatformError.PlatformError
     >((resume) => {
       const deferred = Deferred.makeUnsafe<ExitCodeWithSignal>()
-      const handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions)
+      let handle: NodeChildProcess.ChildProcess
+      try {
+        handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions)
+      } catch (error) {
+        resume(Effect.fail(toPlatformError("spawn", toError(error), command)))
+        return
+      }
       handle.on("error", (error) => {
         // Node copies the arguments into `spawnargs`.
         if (command.args.some(Redacted.isRedacted)) {
@@ -372,7 +362,7 @@ const make = Effect.gen(function* () {
   const killProcessGroup = (
     command: ChildProcess.StandardCommand,
     childProcess: NodeChildProcess.ChildProcess,
-    signal: NodeJS.Signals,
+    signal: ChildProcess.Signal,
   ) => {
     if (globalThis.process.platform === "win32") {
       return Effect.callback<void, PlatformError.PlatformError>((resume) => {
@@ -395,7 +385,7 @@ const make = Effect.gen(function* () {
 
   const killProcessGroupOnExit = (
     childProcess: NodeChildProcess.ChildProcess,
-    signal: NodeJS.Signals,
+    signal: ChildProcess.Signal,
   ): void => {
     if (globalThis.process.platform === "win32") {
       // ignore errors during best-effort cleanup
@@ -412,15 +402,16 @@ const make = Effect.gen(function* () {
   const killProcess = (
     command: ChildProcess.StandardCommand,
     childProcess: NodeChildProcess.ChildProcess,
-    signal: NodeJS.Signals,
+    signal: ChildProcess.Signal,
   ) =>
-    Effect.suspend(() => {
-      const killed = childProcess.kill(signal)
-      if (!killed) {
-        const error = new globalThis.Error("Failed to kill child process")
-        return Effect.fail(toPlatformError("kill", error, command))
-      }
-      return Effect.void
+    Effect.try({
+      try: () => {
+        const signalNumber = signals[signal]
+        if (signalNumber === undefined) throw new globalThis.Error(`Unsupported signal: ${signal}`)
+        if (!childProcess.kill(signalNumber))
+          throw new globalThis.Error("Failed to kill child process")
+      },
+      catch: (error) => toPlatformError("kill", toError(error), command),
     })
 
   const withTimeout =
@@ -433,7 +424,7 @@ const make = Effect.gen(function* () {
       kill: (
         command: ChildProcess.StandardCommand,
         childProcess: NodeChildProcess.ChildProcess,
-        signal: NodeJS.Signals,
+        signal: ChildProcess.Signal,
       ) => Effect.Effect<A, E, R>,
     ) => {
       const killSignal = options?.killSignal ?? "SIGTERM"
@@ -478,13 +469,13 @@ const make = Effect.gen(function* () {
   > = Effect.fnUntraced(function* (cmd) {
     switch (cmd._tag) {
       case "StandardCommand": {
-        const nulCharacter = findNulCharacter(cmd)
-        if (nulCharacter !== undefined) {
+        const invalidCommand = validateCommand(cmd)
+        if (invalidCommand !== undefined) {
           return yield* Effect.fail(
             PlatformError.badArgument({
               module: "ChildProcess",
               method: "spawn",
-              description: nulCharacter,
+              description: invalidCommand,
             }),
           )
         }
@@ -502,6 +493,19 @@ const make = Effect.gen(function* () {
           stderrConfig,
           resolvedAdditionalFds,
         )
+        if (
+          stdio.some(
+            (fd) => typeof fd === "number" && (!Number.isInteger(fd) || fd < 0 || fd > 0x7fffffff),
+          )
+        ) {
+          return yield* Effect.fail(
+            PlatformError.badArgument({
+              module: "ChildProcess",
+              method: "spawn",
+              description: "File descriptors must be non-negative 32-bit integers",
+            }),
+          )
+        }
 
         const [childProcess, exitSignal] = yield* Effect.acquireRelease(
           spawn(cmd, buildSpawnOptions(cmd.options, { cwd, env, stdio }, process.platform)),
@@ -562,15 +566,28 @@ const make = Effect.gen(function* () {
           resolvedAdditionalFds,
         )
         const isRunning = Effect.map(Deferred.isDone(exitSignal), (done) => !done)
-        const exitCode = Effect.flatMap(Deferred.await(exitSignal), ([code, signal]) => {
-          if (Predicate.isNotNull(code)) {
-            return Effect.succeed(ChildProcessSpawner.ExitCode(code))
+        const exitStatus = Effect.flatMap(Deferred.await(exitSignal), ([code, signal]) => {
+          if (code !== null) {
+            return Effect.succeed<ChildProcessSpawner.ExitStatus>({
+              _tag: "Exited",
+              code: ChildProcessSpawner.ExitCode(code),
+            })
           }
-          // If code is `null`, then `signal` must be defined. See the NodeJS
-          // documentation for the `"exit"` event on a `child_process`.
-          // https://nodejs.org/api/child_process.html#child_process_event_exit
+          if (signal !== null) {
+            return Effect.succeed<ChildProcessSpawner.ExitStatus>({ _tag: "Signaled", signal })
+          }
+          return Effect.fail(
+            toPlatformError(
+              "exitStatus",
+              new globalThis.Error("Process exited without a status"),
+              cmd,
+            ),
+          )
+        })
+        const exitCode = Effect.flatMap(exitStatus, (status) => {
+          if (status._tag === "Exited") return Effect.succeed(status.code)
           const error = new globalThis.Error(
-            `Process interrupted due to receipt of signal: '${signal}'`,
+            `Process interrupted due to receipt of signal: '${status.signal}'`,
           )
           return Effect.fail(toPlatformError("exitCode", error, cmd))
         })
@@ -587,6 +604,7 @@ const make = Effect.gen(function* () {
         return ChildProcessSpawner.makeHandle({
           pid,
           exitCode,
+          exitStatus,
           isRunning,
           kill,
           stdin,
@@ -603,16 +621,42 @@ const make = Effect.gen(function* () {
         const [root, ...pipeline] = commands
 
         const handles = [yield* spawnCommand(root)]
+        const drains: Array<Effect.Effect<void, PlatformError.PlatformError>> = []
 
         for (let i = 0; i < pipeline.length; i++) {
+          const previous = handles[i]
+          const previousOptions = commands[i].options
           const command = pipeline[i]
           const options = pipeOptions[i] ?? {}
           const stdinConfig = resolveStdinOption(command.options)
 
-          // Get the appropriate stream from the source based on `from` option
-          const sourceStream = Stream.unwrap(
-            Effect.succeed(getSourceStream(handles[handles.length - 1], options.from)),
-          )
+          const from = options.from ?? "stdout"
+          const fromFd = ChildProcess.parseFdName(from)
+          if (
+            (from === "stderr" || fromFd !== undefined) &&
+            Sink.isSink(resolveOutputOption(previousOptions, "stdout").stream)
+          ) {
+            drains.push(Stream.runDrain(previous.stdout))
+          }
+          if (
+            from !== "stderr" &&
+            from !== "all" &&
+            Sink.isSink(resolveOutputOption(previousOptions, "stderr").stream)
+          ) {
+            drains.push(Stream.runDrain(previous.stderr))
+          }
+          for (const { fd, config } of resolveAdditionalFds(previousOptions)) {
+            if (
+              fd !== fromFd &&
+              typeof config !== "number" &&
+              config.type !== "input" &&
+              config.sink
+            ) {
+              drains.push(Stream.runDrain(previous.getOutputFd(fd)))
+            }
+          }
+
+          const sourceStream = getSourceStream(previous, options.from)
 
           // Determine where to pipe: stdin or custom fd
           const toOption = options.to ?? "stdin"
@@ -631,15 +675,19 @@ const make = Effect.gen(function* () {
             // Pipe to custom fd (fd3, fd4, etc.)
             const fd = ChildProcess.parseFdName(toOption)
             if (Predicate.isNotUndefined(fd)) {
-              const fdName = ChildProcess.fdName(fd) as `fd${number}`
+              const fdName: `fd${number}` = `fd${fd}`
               const existingFds = command.options.additionalFds ?? {}
+              const config = existingFds[fdName]
               handles.push(
                 yield* spawnCommand(
                   ChildProcess.make(command.command, command.args, {
                     ...command.options,
                     additionalFds: {
                       ...existingFds,
-                      [fdName]: { type: "input" as const, stream: sourceStream },
+                      [fdName]:
+                        typeof config === "object" && config.type === "duplex"
+                          ? { ...config, stream: sourceStream }
+                          : { type: "input", stream: sourceStream },
                     },
                   }),
                 ),
@@ -659,6 +707,14 @@ const make = Effect.gen(function* () {
         }
 
         const handle = handles[handles.length - 1]
+        const drain =
+          drains.length > 0
+            ? Fiber.join(
+                yield* Effect.forkScoped(
+                  Effect.all(drains, { concurrency: "unbounded", discard: true }),
+                ),
+              )
+            : Effect.void
         const kill = (options?: ChildProcess.KillOptions | undefined) =>
           Effect.forEach([...handles].reverse(), (handle) => Effect.ignore(handle.kill(options)), {
             discard: true,
@@ -673,7 +729,10 @@ const make = Effect.gen(function* () {
 
         return ChildProcessSpawner.makeHandle({
           pid: handle.pid,
-          exitCode: handle.exitCode,
+          exitCode: Effect.zipWith(handle.exitCode, drain, (code) => code, { concurrent: true }),
+          exitStatus: Effect.zipWith(handle.exitStatus, drain, (status) => status, {
+            concurrent: true,
+          }),
           isRunning: handle.isRunning,
           kill,
           stdin: handle.stdin,

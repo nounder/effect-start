@@ -1,8 +1,11 @@
 import * as test from "bun:test"
+import * as NFs from "node:fs"
 import { BunChildProcessSpawner, BunFileSystem, BunPath } from "effect-start/bun"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as PlatformError from "effect/PlatformError"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import type * as Scope from "effect/Scope"
@@ -14,7 +17,11 @@ const layer = BunChildProcessSpawner.layer.pipe(
 )
 
 const run = <A, E>(
-  effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
+  effect: Effect.Effect<
+    A,
+    E,
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
+  >,
 ) => effect.pipe(Effect.provide(layer), Effect.scoped, Effect.runPromise)
 
 const text = (stream: Stream.Stream<Uint8Array, unknown>) =>
@@ -39,6 +46,10 @@ test.describe("BunChildProcessSpawner export", () => {
 
         test.expect(handle.pid).toBeGreaterThan(0)
         test.expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(0))
+        test.expect(yield* handle.exitStatus).toEqual({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(0),
+        })
 
         return yield* text(handle.stdout)
       }),
@@ -106,6 +117,7 @@ test.describe("BunChildProcessSpawner export", () => {
         const reref = yield* handle.unref
         yield* reref
         yield* handle.kill({ killSignal: "SIGKILL" })
+        test.expect(yield* handle.exitStatus).toEqual({ _tag: "Signaled", signal: "SIGKILL" })
         const exit = yield* Effect.exit(handle.exitCode)
         return { exit, running: yield* handle.isRunning }
       }),
@@ -114,4 +126,95 @@ test.describe("BunChildProcessSpawner export", () => {
     test.expect(Exit.isFailure(running.exit)).toBe(true)
     test.expect(running.running).toBe(false)
   })
+
+  test.it("passes numeric descriptors without closing the caller's files", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const input = yield* fs.makeTempFileScoped()
+      const output = yield* fs.makeTempFileScoped()
+      yield* fs.writeFileString(input, "input\n")
+      const stdin = yield* Effect.acquireRelease(
+        Effect.sync(() => NFs.openSync(input, "r")),
+        (fd) => Effect.sync(() => NFs.closeSync(fd)),
+      )
+      const stdout = yield* Effect.acquireRelease(
+        Effect.sync(() => NFs.openSync(output, "w")),
+        (fd) => Effect.sync(() => NFs.closeSync(fd)),
+      )
+      const handle = yield* ChildProcess.make("sh", ["-c", "cat; printf extra >&3"], {
+        stdin,
+        stdout: { stream: stdout },
+        additionalFds: { fd3: stdout },
+      })
+
+      test.expect(yield* handle.exitStatus).toEqual({
+        _tag: "Exited",
+        code: ChildProcessSpawner.ExitCode(0),
+      })
+      test.expect(yield* text(handle.stdout)).toBe("")
+      test.expect(yield* text(handle.getOutputFd(3))).toBe("")
+      test.expect(NFs.fstatSync(stdin).isFile()).toBe(true)
+      NFs.writeSync(stdout, "\nparent")
+      test.expect(yield* fs.readFileString(output)).toBe("input\nextra\nparent")
+    }).pipe(run),
+  )
+
+  test.it("reads and writes the same duplex descriptor", () =>
+    Effect.gen(function* () {
+      const handle = yield* ChildProcess.make(
+        "sh",
+        ["-c", `IFS= read -r line <&3; printf 'echo:%s' "$line" >&3`],
+        { additionalFds: { fd3: { type: "duplex" } } },
+      )
+      yield* Stream.make(new TextEncoder().encode("ping\n")).pipe(
+        Stream.concat(Stream.never),
+        Stream.run(handle.getInputFd(3)),
+        Effect.forkScoped,
+      )
+
+      test.expect(yield* text(handle.getOutputFd(3))).toBe("echo:ping")
+      test.expect(yield* handle.exitStatus).toEqual({
+        _tag: "Exited",
+        code: ChildProcessSpawner.ExitCode(0),
+      })
+    }).pipe(run),
+  )
+
+  test.it("drains configured sinks on unforwarded pipeline outputs and reports sink failures", () =>
+    Effect.gen(function* () {
+      const chunks: Array<Uint8Array> = []
+      const sinkError = PlatformError.badArgument({ module: "test", method: "sink" })
+      const handle = yield* ChildProcess.make("sh", ["-c", "printf out; printf err >&2"], {
+        stderr: Sink.fail(sinkError),
+      }).pipe(ChildProcess.pipeTo(ChildProcess.make("cat")))
+
+      test.expect(yield* Effect.flip(handle.exitStatus)).toBe(sinkError)
+      test.expect(yield* Effect.flip(handle.exitCode)).toBe(sinkError)
+
+      const completed = yield* ChildProcess.make("sh", ["-c", "printf out; printf err >&2"], {
+        stderr: Sink.forEach((chunk: Uint8Array) => Effect.sync(() => chunks.push(chunk))).pipe(
+          Sink.map(() => new Uint8Array()),
+        ),
+      }).pipe(ChildProcess.pipeTo(ChildProcess.make("cat")))
+
+      test.expect(yield* text(completed.stdout)).toBe("out")
+      test.expect(yield* completed.exitStatus).toEqual({
+        _tag: "Exited",
+        code: ChildProcessSpawner.ExitCode(0),
+      })
+      test.expect(new TextDecoder().decode(Buffer.concat(chunks))).toBe("err")
+    }).pipe(run),
+  )
+
+  test.it("rejects separate shell arguments and invalid numeric descriptors", () =>
+    Effect.gen(function* () {
+      const shell = ChildProcess.make("printf", ["text"], { shell: true })
+      const fd = ChildProcess.make("cat", { stdin: -1 })
+      const unopenedFd = ChildProcess.make("cat", { stdin: 0x7fffffff })
+
+      test.expect(yield* Effect.flip(shell)).toMatchObject({ reason: { _tag: "BadArgument" } })
+      test.expect(yield* Effect.flip(fd)).toMatchObject({ reason: { _tag: "BadArgument" } })
+      test.expect(yield* Effect.flip(unopenedFd)).toBeInstanceOf(PlatformError.PlatformError)
+    }).pipe(run),
+  )
 })
