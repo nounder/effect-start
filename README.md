@@ -7,7 +7,7 @@ Build full-stack apps with Effect and server-rendered HTML. Effect Start is earl
 Use Bun 1.4.4 or newer and Effect 4.2.2 or newer in the 4.x line.
 
 ```sh
-bun add effect-start 'effect@^4.2.2'
+bun add 'github:nounder/effect-start#0e37639' 'effect@^4.2.2'
 ```
 
 Create `server.ts`:

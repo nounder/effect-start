@@ -6,8 +6,7 @@
   },
   "dependencies": {
     "effect": "^4.2.2",
-    "effect-start": "github:nounder/effect-start#aa1bfa656a1e9c2e29fc51ef24d91e9e97403a87",
-    "tailwindcss": "4.1.18"
+    "effect-start": "github:nounder/effect-start#0e37639fbb55eb36389299c0b092705987d8685b"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",
